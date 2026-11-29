@@ -57,6 +57,12 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       await interactAt('npc', 'sera');
       await page.locator('#craftmenu [data-sell]').click();
       await page.locator('#craftmenu [data-x]').click();
+      if (targetNight > 1 && night > 1 && !rev && state.hp < 75) {
+        await interactAt('npc', 'tower');
+        const repair = page.locator('#craftmenu [data-i="0"]');
+        while (await repair.isEnabled() && (await snapshot()).hp < 75) await repair.click();
+        await page.locator('#craftmenu [data-x]').click();
+      }
       if (targetNight > 1 && night > 1 && !rev) {
         await interactAt('npc', 'bench');
         const ids = night === 2 ? ['drake'] : ['drake', 'wyrm'];
@@ -90,6 +96,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       if (targetNight > 1 && (await snapshot()).hp < 80 && (await snapshot()).coins >= 2) {
         await interactAt('npc', 'tower');
         await page.locator('#craftmenu [data-i="0"]').click();
+        if (!rev) await page.locator('#craftmenu [data-x]').click();
       }
       if (targetNight > 1 && (await snapshot()).coins >= 4) {
         await interactAt('npc', 'bench');

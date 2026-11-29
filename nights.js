@@ -454,8 +454,13 @@ export function createNights(ctx) {
       if (S.phase !== 'day' || gnd.mode !== 'human' || S.coins < repairPrice || S.towerHp >= TOWER_MAX) return;
       S.coins -= repairPrice;
       S.towerHp = Math.min(TOWER_MAX, S.towerHp + 25);
-      setBar(); fort.repair(); ctx.sfx?.('ui_click'); menu.hidden = true;
+      setBar();
+      if (!fort.scaffold) fort.repair();
+      ctx.sfx?.('ui_click');
       S.crafted++; S.stats.crafted.push(`${S.night}:수리`); tutorCrafted('repair');
+      openCraft();
+      const repair = menu.querySelector('[data-i]');
+      (repair.disabled ? menu.querySelector('[data-night]') : repair).focus({preventScroll: true});
     };
     menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
     const launch = menu.querySelector('[data-night]');

@@ -57,7 +57,13 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
     await page.reload();await page.waitForFunction(()=>!!window.__fortTest);await page.locator('#begin').click();
     for(const id of ['n1_branch0','n1_branch1','n1_stone0']) {await page.evaluate(id=>window.__fortTest.moveSpot(id),id);await page.keyboard.press('e');await page.waitForFunction(id=>window.__game.ground.world.collected.includes(id),id);}
     await page.evaluate(()=>{const g=window.__game;g.ground.human.pos.copy(g.ground.positions.sera)});await page.keyboard.press('e');await page.locator('#craftmenu [data-sell]').click();await page.locator('#craftmenu [data-x]').click();
-    await page.evaluate(()=>window.__fortTest.moveTower());await page.keyboard.press('e');await page.locator('#craftmenu [data-i="0"]').click();
+    await page.evaluate(()=>window.__fortTest.moveTower());await page.keyboard.press('e');
+    await page.evaluate(()=>{window.__game.nights.state.towerHp=35;});
+    const repair=page.locator('#craftmenu [data-i="0"]');
+    await repair.click();
+    assert.match(await repair.locator('small').innerText(), /60\/100.*85\/100/);
+    await repair.click();
+    assert.match(await repair.locator('small').innerText(), /85\/100.*100\/100/);
     await page.waitForFunction(()=>window.__fortTest.state.scaffold,null,{timeout:30000});
     await page.screenshot({path:path.join(os.tmpdir(),'dragon-fortify-repair.png')});
     await page.waitForFunction(()=>!window.__fortTest.state.scaffold,null,{timeout:30000});
