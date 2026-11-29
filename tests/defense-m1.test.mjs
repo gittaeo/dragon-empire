@@ -40,4 +40,10 @@ test('regroup recalls fallen soldiers behind the gate without healing active sol
   assert.equal(fallen.hp, 48);
   assert.equal(active.hp, 60);
   assert.deepEqual(fallen.mesh.position.toArray(), deployed.lerp(tower, .5).toArray());
+  const foe = new T.Object3D();
+  foe.position.copy(tower).add(new T.Vector3(0, 0, 9));
+  fallen.mesh.parent.add(foe);
+  army.update(.016, {ground: [foe], night: true});
+  assert.equal(fallen.target, foe, 'a recalled north guard defends the tower from a southern breach');
+  assert.equal(active.target, null, 'a healthy guard still covers the original gate');
 });

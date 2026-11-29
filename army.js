@@ -71,11 +71,11 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     const n = soldiers.length, nA = n <= 3 || !dirB ? n : Math.ceil(n / 2);
     soldiers.forEach((s, i) => { const dir = i < nA ? dirA : dirB, k = i < nA ? i : i - nA, cnt = i < nA ? nA : n - nA;
       const off = (k - (cnt - 1) / 2) * SOLDIER.spacing, base = dirPos(dir.a, SOLDIER.slotR), side = new T.Vector3(Math.cos(dir.a), 0, Math.sin(dir.a));
-      s.slot = base.clone().addScaledVector(side, off); s.slot.y = groundAt(s.slot.x, s.slot.z); s.dir = dir; s.state = s.hp > 0 ? 'return' : 'down'; });
+      s.slot = base.clone().addScaledVector(side, off); s.slot.y = groundAt(s.slot.x, s.slot.z); s.dir = dir; s.regrouped = false; s.state = s.hp > 0 ? 'return' : 'down'; });
   }
   // 아침: 전원 복귀(부상 회복) → 막사 앞
   function morning() {
-    soldiers.forEach((s, i) => { s.hp = s.max; s.state = 'idle'; s.target = null; s.mesh.visible = true; s.mesh.rotation.z = 0;
+    soldiers.forEach((s, i) => { s.hp = s.max; s.state = 'idle'; s.target = null; s.regrouped = false; s.mesh.visible = true; s.mesh.rotation.z = 0;
       const p = (rally || towerPos).clone().add(new T.Vector3((i % 3 - 1) * 1.3, 0, 2 + Math.floor(i / 3) * 1.3)); s.slot = p; s.mesh.position.set(p.x, groundAt(p.x, p.z), p.z); s.mesh.traverse(o => { if (o.material?.transparent) o.material.opacity = 1; }); });
   }
   function hurt(s, n) {
@@ -87,7 +87,7 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     for (const s of soldiers) {
       if (s.state !== 'down') continue;
       s.hp = Math.ceil(s.max * .6);
-      s.state = 'idle'; s.target = null; s.cd = 0; s.downT = 0;
+      s.state = 'idle'; s.target = null; s.cd = 0; s.downT = 0; s.regrouped = true;
       // Regroup behind the gates so soldiers can intercept enemies that already breached them.
       s.slot.lerp(towerPos, .5);
       s.slot.y = groundAt(s.slot.x, s.slot.z);
@@ -111,10 +111,12 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
       if (s.state === 'down') { s.downT += dt; m.rotation.z = Math.min(1.4, s.downT * 3); if (s.downT > 1.2) m.visible = false; continue; }
       s.cd -= dt;
       if (!night) { moveTo(s, s.slot, dt, 3); continue; }
-      // 표적: 슬롯 8m 안 가장 가까운 지상 적
-      if (!s.target || !s.target.parent || s.target.position.distanceTo(s.slot) > SOLDIER.leash + 2) {
-        s.target = null; let bd = SOLDIER.leash;
-        for (const e of ground) { const d = Math.hypot(e.position.x - s.slot.x, e.position.z - s.slot.z); if (d < bd && e.parent) { bd = d; s.target = e; } }
+      // 복귀한 병사는 어느 성문에서 왔든 풍향탑 안쪽의 침입자를 맡는다.
+      const anchor = s.regrouped ? towerPos : s.slot;
+      const leash = s.regrouped ? SOLDIER.slotR * .55 : SOLDIER.leash;
+      if (!s.target || !s.target.parent || Math.hypot(s.target.position.x - anchor.x, s.target.position.z - anchor.z) > leash + 2) {
+        s.target = null; let bd = leash;
+        for (const e of ground) { const d = Math.hypot(e.position.x - anchor.x, e.position.z - anchor.z); if (d < bd && e.parent) { bd = d; s.target = e; } }
       }
       if (s.target) {
         s.state = 'engage'; const L = moveTo(s, s.target.position, dt, SOLDIER.speed);
