@@ -54,6 +54,7 @@ const S = terrain.spawnPoint; player.position.copy(S); player.rotation.order = '
 const anim = new FlightAnimator(), animIn = {fwd: 0, side: 0, up: false, down: false, boost: false, yaw: 0};
 // 테스트 전용 디버그 카메라: ?animcam=side|front|back|top|tq|tqb (&animdist=거리)
 const params = new URLSearchParams(location.search);
+const playtest = params.get('playtest') === '1';
 const XP_TEST_MUL = Math.min(20, Math.max(1, +params.get('xp') || 1)); // 테스트 전용: ?xp=8 이면 성장 경험치 8배(진화 확인용)
 if (params.get('live')) import('./live-reload.js'); // 개발용: 옆 창에서 저장 즉시 반영
 const animCam = params.get('animcam'), animDist = +(params.get('animdist') || 16), camOff = new T.Vector3();
@@ -319,8 +320,14 @@ function hurt(amount) {
 let prewarmed = false;
 function start() { sfx('ui_click'); ambStage = stage(); audio.startAmbience(ambStage); if (!prewarmed) { prewarmed = true; try { skills.prewarm(renderer, camera); } catch (e) { console.warn(e); } } playing = true; paused = false; $('#start').hidden = true; $('#hud').hidden = false; touch.setVisible(true); refresh(); }
 function pause() { audio.stopAmbience(); audio.stop?.('assault_warn'); // 일시정지 중 예고음 정지(재개 시 이어 재생 안 함 — Codex 계약)
-  paused = true; clearInput(); touch.setVisible(false); $('#start').hidden = false; $('#begin').textContent = '비행 계속하기 ↗'; refresh(); }
+  paused = true; clearInput(); touch.setVisible(false); $('#start').hidden = false; $('#begin').textContent = '비행 계속하기 ↗';
+  $('#playtest-stop').hidden = !NIGHTS || !playtest; refresh(); }
 $('#begin').onclick = start; $('#restart').onclick = () => location.reload();
+$('#playtest-stop').onclick = () => {
+  if (!paused || !NIGHTS || !playtest || over) return;
+  nights.state.lossCause = 'stopped';
+  endNights(false, '플레이를 종료했습니다', nights.state);
+};
 $('#return').onclick = () => finish('return'); $('#pause-return').onclick = () => finish('return');
 document.querySelectorAll('[data-path]').forEach(b => b.onclick = () => {
   if (over) return; sfx('ui_click');
@@ -335,7 +342,7 @@ function endNights(won, why, S) {
   for (const b of bolts) scene.remove(b.o); bolts.length = 0; for (const b of enemyBolts) scene.remove(b.o); enemyBolts.length = 0;
   const rec = {won, night: S.night, tower: Math.max(0, Math.ceil(S.towerHp)), kills, time: Math.round(runTime)};
   let best = null; try { best = JSON.parse(store.get('dragonEmpireNightsBest') || 'null'); } catch {}
-  const better = !best || (rec.won && !best.won) || (rec.won === best.won && (rec.night > best.night || (rec.night === best.night && rec.tower > best.tower)));
+  const better = S.lossCause !== 'stopped' && (!best || (rec.won && !best.won) || (rec.won === best.won && (rec.night > best.night || (rec.night === best.night && rec.tower > best.tower))));
   if (better) store.set('dragonEmpireNightsBest', JSON.stringify(rec));
   const mm = Math.floor(rec.time / 60), ss = String(rec.time % 60).padStart(2, '0');
   $('#result-label').textContent = 'THREE NIGHTS OF THE WIND TOWER';
@@ -353,7 +360,7 @@ function endNights(won, why, S) {
   $('#result-stats').textContent = `탑 피격 ${st.raidHits ?? 0}회 · 루세르나 등불 요격 ${st.intercepted ?? 0}회`;
   const report = {...rec, seed: S.seed, lossCause: S.lossCause, stats: st};
   console.info('[세 밤 결과]', JSON.stringify(report));
-  if (new URL(location.href).searchParams.get('playtest') === '1') showPlaytestReport(report);
+  if (playtest) showPlaytestReport(report);
   const retryUrl = same => {
     const url = new URL(location.href);
     if (same) url.searchParams.set('seed', S.seed);
@@ -364,7 +371,7 @@ function endNights(won, why, S) {
   $('#restart').onclick = () => location.assign(retryUrl(true));
   $('#restart-new').hidden = false;
   $('#restart-new').onclick = () => location.assign(retryUrl(false));
-  $('#return').hidden = true; $('#result').hidden = false;
+  $('#return').hidden = true; $('#start').hidden = true; $('#result').hidden = false;
 }
 function showPlaytestReport(report) {
   const panel = $('#playtest-report');
@@ -374,7 +381,7 @@ function showPlaytestReport(report) {
   $('#playtest-copy').onclick = async () => {
     const score = $('#playtest-score').value;
     const outcome = report.won ? '승리' : report.night + '번째 밤 종료';
-    const reason = {ground: '지상 기사', air: '등불 나방', assault: '루세르나의 등불', dragon: '용 체력 소진'}[report.lossCause];
+    const reason = {ground: '지상 기사', air: '등불 나방', assault: '루세르나의 등불', dragon: '용 체력 소진', stopped: '플레이어가 중단'}[report.lossCause];
     const text = [`풍향탑의 세 밤 · 시드 ${report.seed}`, `${outcome} · 탑 HP ${report.tower} · ${report.time}초`,
       reason && '종료 원인: ' + reason, score && '즐거움: ' + score + '/5', input.value.trim()].filter(Boolean).join('\n');
     output.value = text;
