@@ -478,16 +478,26 @@ function fireBreath(dt, firing) {
   fireTimer -= dt; if (!firing || fireTimer > 0) return;
   fireTimer = boltInterval(level, path);
   const s = scaleNow, k = fxScale(), camDir = camera.getWorldDirection(tmp), lockR2 = (7 * (.6 + .4 * s)) ** 2;
-  let far = 600;
-  for (const e of enemies) { tmp2.subVectors(e.position, camera.position); const t = tmp2.dot(camDir); if (t > camDistNow * .8 && t < far && tmp2.lengthSq() - t * t < lockR2) far = t; }
+  let far = 600, guided = null, guideScore = Infinity;
+  for (const e of enemies) {
+    if (nights && e.userData.raid?.ground) continue;
+    tmp2.subVectors(e.position, camera.position);
+    const t = tmp2.dot(camDir), offset = tmp2.lengthSq() - t * t;
+    if (t > camDistNow * .8 && t < far && offset < lockR2) far = t;
+    if (nights?.state.upgrades.guidance && t > camDistNow && t < 320 && offset < (9 + t * .055) ** 2) {
+      const score = offset / (t * t);
+      if (score < guideScore) { guided = e; guideScore = score; }
+    }
+  }
   if (boss) { tmp2.subVectors(boss.position, camera.position); const t = tmp2.dot(camDir), rr = Math.sqrt(lockR2) + boss.userData.radius; if (t > camDistNow * .8 && t < far + 200 && tmp2.lengthSq() - t * t < rr * rr) far = Math.min(far, Math.max(camDistNow, t - boss.userData.radius * .5)); }
   aimPoint.copy(camera.position).addScaledVector(camDir, far);
+  if (guided) aimPoint.copy(camera.position).addScaledVector(camDir, Math.sqrt(camera.position.distanceToSquared(guided.position))).lerp(guided.position, .72);
   const aim = new T.Vector3().subVectors(aimPoint, player.position).normalize();
   const b = mesh(boltGeometry, path === 'storm' ? boltMaterials.storm : boltMaterials.fire);
   b.position.copy(player.position).addScaledVector(aim, 4.8 * s); b.scale.setScalar(.6 + .4 * s);
   aim.subVectors(aimPoint, b.position).normalize();
   const speed = 140 * k;
-  bolts.push({o: b, prev: b.position.clone(), v: aim.clone().multiplyScalar(speed), life: Math.min(3, 650 / speed), dmg: boltDamage(level, path, rank), r: 4.5 + .55 * (.6 + .4 * s), pierce: fireTrait(path, stage()).pierce || 0});
+  bolts.push({o: b, prev: b.position.clone(), v: aim.clone().multiplyScalar(speed), life: Math.min(3, 650 / speed), dmg: boltDamage(level, path, rank) * (nights?.state.upgrades.breath ? 1.2 : 1), r: 4.5 + .55 * (.6 + .4 * s), pierce: fireTrait(path, stage()).pierce || 0});
   anim.fire(); sfx(path === 'storm' ? 'breath_storm' : 'breath_flame', null, .55);
   for (let j = 0; j < 6; j++) { _pv.copy(aim).multiplyScalar((30 + Math.random() * 35) * k).add(tmp2.set((Math.random() - .5) * 9, (Math.random() - .5) * 9, (Math.random() - .5) * 9)); spark(b.position, path === 'storm' ? (j % 3 ? 0x64d9ff : 0xffffff) : (j % 3 ? 0xff7a21 : 0xffe49e), _pv, (2 + Math.random() * 4) * k, .25 + Math.random() * .35); }
 }
@@ -496,6 +506,7 @@ function fireBreath(dt, firing) {
 let autoHit = false; // 세 밤: 망루·병사 피해 표시(용 기여 처치 판정용)
 function damageEnemy(e, dmg, color, quiet = false) {
   if (!e.parent) return false;
+  if (nights && e.userData.raid?.ground && !autoHit) return false;
   if (!autoHit) e.userData.dragonHit = true;
   e.userData.hp -= dmg;
   if (!quiet) { burst(e.position, color || 0xffa54c, 10, 20, Math.min(fxScale(), 1.5)); sfx('hit', e.position, .6); }
@@ -504,8 +515,9 @@ function damageEnemy(e, dmg, color, quiet = false) {
 }
 const fwdTmp = new T.Vector3();
 const skills = createSkillSystem({scene, camera, player,
-  enemies: () => enemies, boss: () => boss, damageEnemy, damageBoss: (d, at) => { if (boss) damageBoss(d, at); },
-  boltDamage: () => boltDamage(level, path, rank), burst, spark,
+  enemies: () => nights ? enemies.filter(e => !e.userData.raid?.ground) : enemies, boss: () => boss, damageEnemy, damageBoss: (d, at) => { if (boss) damageBoss(d, at); },
+  boltDamage: () => boltDamage(level, path, rank) * (nights?.state.upgrades.breath ? 1.2 : 1),
+  rangeScale: () => nights?.state.upgrades.reach ? 1.25 : 1, burst, spark,
   shake: a => { shakeAmp = Math.max(shakeAmp, a); }, hitStop: t => { if (hitStopT <= 0) sfx('multikill', null, .7); hitStopT = Math.max(hitStopT, t); }, slowmo: (t, k) => { slowT = t; slowK = k; },
   forward: () => fwdTmp.set(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)),
   aimPoint: d => { const c = camera.getWorldDirection(new T.Vector3()); let far = d;
@@ -527,7 +539,7 @@ function updateBolts(dt) {
     if (Math.random() < .7) { _pv.copy(b.v).multiplyScalar(-.08).add(tmp2.set((Math.random() - .5) * 7, (Math.random() - .5) * 7, (Math.random() - .5) * 7)); spark(b.o.position, path === 'storm' ? 0x77dfff : 0xff8a2a, _pv, (2 + Math.random() * 3) * fxScale(), .3 + Math.random() * .25); }
     let hit = null;
     if (quests?.boltHit(b.prev, b.o.position, b.r, segDistSq)) { burst(b.o.position, 0xffd27a, 30, 25, 1.2); b.life = 0; }
-    for (const e of enemies) { if (b.hitSet?.has(e)) continue; const rr = b.r + 2 * ((e.userData.grow || 1) - 1); if (segDistSq(e.position, b.prev, b.o.position) < rr * rr) { hit = e; break; } }
+    for (const e of enemies) { if (b.hitSet?.has(e) || (nights && e.userData.raid?.ground)) continue; const rr = b.r + 2 * ((e.userData.grow || 1) - 1); if (segDistSq(e.position, b.prev, b.o.position) < rr * rr) { hit = e; break; } }
     if (!hit && boss) { const rr = b.r + boss.userData.radius; if (segDistSq(boss.position, b.prev, b.o.position) < rr * rr) { damageBoss(b.dmg, b.o.position); skills.onBoltHit(path, stage(), null, b.o.position, b.dmg); b.life = 0; } }
     if (hit) {
       const at = b.o.position.clone(); damageEnemy(hit, b.dmg, path === 'storm' ? 0x7de6ff : 0xffa54c);
@@ -762,6 +774,15 @@ if (NIGHTS) {
   document.body.classList.add('nights');
   nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.raid || e.userData.assault), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
     nightEnemies: () => enemies.filter(e => e.userData.nightWave).length,
+    evolveStorm: () => {
+      path = 'storm';
+      for (const model of stageModels) if (model) setDragonPathVisual(model, path);
+      document.body.classList.add('storm');
+      skills.reset();
+      refresh();
+      hp = maxHp;
+      sfx('evolve');
+    },
     hitEnemy: (e, n, source = 'tower') => {
       autoHit = true;
       e.userData.defenseSource = source;

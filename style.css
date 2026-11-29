@@ -264,6 +264,9 @@ body.nights #bossbar{top:84px}
 #craftmenu b{font:900 13px var(--head);letter-spacing:.16em;color:var(--gold)}
 #craftmenu button{cursor:pointer;text-align:left;padding:10px 12px;border-radius:4px;border:1px solid rgba(233,196,106,.45);background:rgba(60,44,20,.6);color:var(--text);font:700 13px var(--body)}
 #craftmenu button small{display:block;margin-top:3px;font:400 11px var(--body);color:var(--text-dim)}
+#craftmenu p{max-width:34ch;margin:0;color:var(--text-dim);font:400 12px/1.55 var(--body)}
+#craftmenu button:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+#craftmenu{max-height:min(65dvh,460px);overflow:auto}
 #craftmenu button:disabled{opacity:.4;cursor:default}
 #craftmenu button[data-x]{text-align:center;background:transparent}
 

@@ -7,7 +7,7 @@
 import * as T from './vendor/three.module.js';
 
 const STAKE_H = 10, STAKES_PER_SEG = 6, RISE = .45, SEG_DELAY = .22;
-const ITEM_COLOR = {branch: 0x8a5a2b, stone: 0x9a968e, shard: 0x8fe8ff};
+const ITEM_COLOR = {coin: 0xffc85a, branch: 0x8a5a2b, stone: 0x9a968e, shard: 0x8fe8ff};
 
 export function createFortify({scene, groundAt, towerPos, radius, segments, burst, sfx}) {
   const wood = new T.MeshStandardMaterial({color: 0x7a4e2a, roughness: .9});

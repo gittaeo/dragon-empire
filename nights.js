@@ -9,6 +9,14 @@ import {createBase, BUILD, costText} from './base.js';
 import {createArmy} from './army.js';
 
 export const NIGHTS_TOTAL = 3;
+export const BUILD_COINS = {house: [4, 6], barracks: [6, 8], gate: [5, 8], tower: [6, 8]};
+export const SALE_PRICE = {branch: 2, stone: 1, shard: 3};
+const DRAGON_SHOP = [
+  {id: 'guidance', cost: 4, name: '등불 추적', desc: '브레스 발사 시 조준점 근처의 공중 표적 쪽으로 살짝 유도'},
+  {id: 'reach', cost: 5, name: '넓은 숨결', desc: '범위 공격과 표적 탐색 거리 25% 증가'},
+  {id: 'breath', cost: 6, name: '잿불 심장', desc: '브레스와 브레스 기반 스킬 피해 20% 증가'},
+  {id: 'storm', cost: 5, night: 2, name: '폭풍 혈통', desc: '둘째 낮부터 폭풍 드레이크로 진화 · 낙뢰 계열로 전환'},
+];
 export const DIRS = [{id: 'n', name: '북쪽', a: 0}, {id: 'e', name: '동쪽', a: Math.PI / 2}, {id: 's', name: '남쪽', a: Math.PI}, {id: 'w', name: '서쪽', a: -Math.PI / 2}];
 // 밤 n(1~3)의 웨이브: 웨이브 수·크기·간격·속도·습격자 비율
 export const NIGHT_PLAN = n => ({waves: 3 + n, size: 4 + n, interval: [25, 22, 20][n - 1] ?? 20, speed: 15 + n, hunters: n - 1}); // v2(DEFENSE_V2_DECISION §3.5): 간격 25/22/20초, 나방 16m/s 내외 // 첫 밤은 사냥꾼 없음(Codex QA: 1밤 처치 0으로 사망) · 2·3밤 속도·간격 상향(사람 조준 봇: 탑 최저 72~80으로 긴장 부족, 11-21)
@@ -75,7 +83,7 @@ export function angleDiff(a, b) { let d = a - b; while (d > Math.PI) d -= 2 * Ma
 export function createNights(ctx) {
   const {scene, gnd, tod} = ctx, towerPos = gnd.positions.tower.clone(), v = new T.Vector3();
   const runSeed = (ctx.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0;
-  const S = {phase: 'day', night: 1, t: DAY_SEC, towerHp: TOWER_START, dirs: forecast(rngFor(runSeed, 1, 'forecast')), shields: {}, waveI: 0, waveT: 0, raiders: 0, over: false, crafted: 0, best: null, seed: runSeed, plan: null, assault: null, gates: {}, dragonKills: 0,
+  const S = {phase: 'day', night: 1, t: DAY_SEC, towerHp: TOWER_START, dirs: forecast(rngFor(runSeed, 1, 'forecast')), shields: {}, waveI: 0, waveT: 0, raiders: 0, over: false, crafted: 0, best: null, seed: runSeed, plan: null, assault: null, gates: {}, dragonKills: 0, coins: 0, upgrades: {},
     stats: {minTower: TOWER_START, blocked: 0, raidHits: 0, intercepted: 0, impacts: 0, crafted: []}}; // 플레이테스트 기록용 (PLAYTEST_KIT.md)
   console.info(`[세 밤] seed=${runSeed} waves v${WAVES_VERSION}`);
   // 탑 HP 바
@@ -84,7 +92,9 @@ export function createNights(ctx) {
   const base = createBase({scene, groundAt: ctx.groundAt, towerPos, DIRS, burst: ctx.burst, sfx: ctx.sfx, hitEnemy: ctx.hitEnemy});
   const army = createArmy({scene, groundAt: ctx.groundAt, towerPos, hitEnemy: ctx.hitEnemy, burst: ctx.burst, sfx: ctx.sfx});
   base.build('house_1', true); // 세라의 집: 시작부터 주민 2 (§3.1)
-  const wallMax = {};
+  const keeper = gnd.makePerson(0x294c64, 0xd9af87, 0x293334);
+  keeper.position.copy(gnd.positions.bench);
+  keeper.rotation.y = Math.PI / 4;
   const KN = {n: '북', e: '동', s: '남', w: '서'};
   // 주민·병사 갱신: 병사 = min(주민, 막사 정원), 남는 주민 = 일꾼
   function refreshPeople() { const res = base.residents(), bk = base.barracks(), sol = bk ? Math.min(res, bk.cap) : 0;
@@ -97,7 +107,7 @@ export function createNights(ctx) {
     S.stats.minTower = Math.min(S.stats.minTower, Math.max(0, Math.ceil(S.towerHp)));
     bar.querySelector('span').style.width = Math.max(0, S.towerHp) + '%'; bar.classList.toggle('low', S.towerHp < 35);
     const gt = Object.entries(S.gates).map(([id, g]) => `${KN[id]}문 ${Math.max(0, Math.ceil(g.hp))}`).join(' · ');
-    bar.querySelector('small').textContent = `${Math.ceil(Math.max(0, S.towerHp))} / ${TOWER_MAX}` + (gt ? ' · ' + gt : '') + ` · 주민 ${S.residents || 0} · 병사 ${S.phase === 'night' || S.phase === 'boss' ? army.alive + '/' : ''}${army.soldiers.length}`;
+    bar.querySelector('small').textContent = `${Math.ceil(Math.max(0, S.towerHp))} / ${TOWER_MAX}` + (gt ? ' · ' + gt : '') + ` · 금화 ${S.coins} · 주민 ${S.residents || 0} · 병사 ${S.phase === 'night' || S.phase === 'boss' ? army.alive + '/' : ''}${army.soldiers.length}`;
   };
   const fc = document.createElement('div'); fc.id = 'forecast'; fc.hidden = true; document.getElementById('hud').appendChild(fc);
   const dawn = document.createElement('aside');
@@ -114,7 +124,7 @@ export function createNights(ctx) {
     const fallen = army.soldiers.length - army.alive;
     dawn.querySelector('strong').textContent = `${S.night - 1}번째 밤을 버텼습니다`;
     tower.textContent = `풍향탑 ${Math.ceil(towerAtDusk)} → ${Math.ceil(S.towerHp)} · 처치 용 ${nightKillsBy.dragon} / 망루 ${nightKillsBy.tower} / 병사 ${nightKillsBy.soldier}`;
-    rewards.textContent = ['수입 ' + costText(income), restored && '성문 복구 ' + restored, fallen && '병사 복귀 ' + fallen].filter(Boolean).join(' · ');
+    rewards.textContent = ['수입 금화 ' + (2 + S.workers) + (Object.keys(income).length ? ' · ' + costText(income) : ''), restored && '성문 복구 ' + restored, fallen && '병사 복귀 ' + fallen].filter(Boolean).join(' · ');
     dawnTime = 6;
     dawn.hidden = false;
   }
@@ -164,11 +174,6 @@ export function createNights(ctx) {
       if (ev.result === 'intercepted') { ctx.banner('요격!', '풍향탑을 지켰다', 1.2); ctx.sfx?.('assault_intercept'); }
     }
   }
-  // 방어막 표시: 방향별 실물 목책 (fortify.js)
-  const shieldMesh = {};
-  function makeShield(dir) {
-    fort.buildWall(dir); shieldMesh[dir.id] = true;
-  }
   // 예보 표시: 하늘에 방향별 붉은 등불 기둥
   const omen = [];
   function showOmens() { for (const o of omen) scene.remove(o); omen.length = 0; for (const d of S.dirs) { const p = towerPos.clone().addScaledVector(dirVec(d.a).clone(), 300); const m = new T.Mesh(new T.CylinderGeometry(4, 4, 500, 10, 1, true), new T.MeshBasicMaterial({color: 0xff5a2a, transparent: true, opacity: .2, blending: T.AdditiveBlending, depthWrite: false})); m.position.set(p.x, ctx.groundAt(p.x, p.z) + 250, p.z); scene.add(m); omen.push(m); } }
@@ -180,8 +185,9 @@ export function createNights(ctx) {
     S.phase = 'day'; S.dayCue = true; S.t = 0; S.crafted = 0; S.dirs = forecast(rngFor(runSeed, S.night, 'forecast')); showOmens();
     tod.setHour(12);
     // 아침 수입 (§3.3): 탑 생존 가지1·돌1 + 일꾼 n → 가지 ⌈n/2⌉·돌 ⌊n/2⌋ + 용 기여 처치 6당 파편 1(상한 3)
-    if (S.night > 1) { const w = S.workers || 0, got = {branch: 1 + Math.ceil(w / 2), stone: 1 + Math.floor(w / 2)}, sh = Math.min(3, Math.floor((S.dragonKills || 0) / 6)); if (sh) got.shard = sh;
+    if (S.night > 1) { const w = S.workers || 0, got = {}, sh = Math.min(3, Math.floor((S.dragonKills || 0) / 6)); if (sh) got.shard = sh;
       for (const [k, n] of Object.entries(got)) gnd.world.bag[k] = (gnd.world.bag[k] || 0) + n;
+      S.coins += 2 + w;
       showDawn(got, Object.values(S.gates).filter(g => g.hp < g.max).length);
     }
     S.nightKills = 0; S.dragonKills = 0;
@@ -194,7 +200,7 @@ export function createNights(ctx) {
     setBar();
     const bx = towerPos.x - ZONE.x, bz = towerPos.z - ZONE.z, ITEMS = S.night === 1 ? DAY_ITEMS : DAY_ITEMS_LATER;
     let k = 0; const total = ITEMS.reduce((a, [, n]) => a + n, 0);
-    const starter = {branch0: [-1, 33], branch1: [-2, 26], stone0: [2, 30]};
+    const starter = {branch0: [-1, 33], branch1: [-4, 26], stone0: [3, 31]};
     for (const [type, n] of ITEMS) for (let i = 0; i < n; i++, k++) {
       const a = k / total * Math.PI * 2 + S.night + .2, r = 40 + (k % 3) * 8;
       const [x, z] = (S.night === 1 && starter[type + i]) || [Math.sin(a) * r, -Math.cos(a) * r];
@@ -205,6 +211,7 @@ export function createNights(ctx) {
   }
   function startNight() {
     dawn.hidden = true;
+    menu.hidden = true;
     towerAtDusk = S.towerHp;
     nightKillsBy.dragon = nightKillsBy.soldier = nightKillsBy.tower = 0;
     S.phase = 'dusk'; S.t = 2.2; tod.setHour(19); ctx.banner(`${S.night}번째 밤`, `${S.dirs.map(d => d.name).join('·')}에서 등불 군단이 온다`, 2.4); ctx.sfx?.('dusk');
@@ -226,7 +233,10 @@ export function createNights(ctx) {
       if (!hunter) { e.userData.raid = {dir: d, speed: plan.speed * w.speedMultiplier * (.9 + rnd() * .2)}; S.raiders++; const orb = new T.Mesh(raidOrbGeo, raidOrbMat); orb.position.y = 3.2 / Math.max(.5, e.scale.y); orb.scale.setScalar(1 / Math.max(.5, e.scale.y)); e.add(orb); }
       e.userData.nightWave = true;
     }
-    for (let i = 0; i < w.knight + w.siege; i++) spawnKnight(d, i < w.siege, (i - (w.knight + w.siege - 1) / 2) * 3, HPN(i < w.siege ? 'siege' : 'knight'));
+    for (let i = 0; i < w.knight + w.siege; i++) {
+      const lane = (i - (w.knight + w.siege - 1) / 2) * 3;
+      spawnKnight(d, i < w.siege, lane, HPN(i < w.siege ? 'siege' : 'knight'), S.night === 1 ? i * 2.7 : 0);
+    }
     const tag = w.modifier === 'rush' ? ' · 돌진!' : '';
     const parts = [w.moth && `나방 ${w.moth}`, w.knight && `기사 ${w.knight}`, w.rider && `기수 ${w.rider}`, w.siege && `공성꾼 ${w.siege}`].filter(Boolean).join(' · ');
     ctx.banner(`습격 ${S.waveI + 1} / ${S.plan.waves.length}${tag}`, `${d.name}에서 ${parts}${w.knight + w.siege ? ' — 성문을 지켜라' : ''}`, w.modifier === 'rush' ? 2 : 1.6);
@@ -235,17 +245,18 @@ export function createNights(ctx) {
   }
   // ── 사슬 기사 (지상): 길 웨이포인트 r150 → r70 → 성문 앞 r36 → 탑 r9 (§3.4) ──
   const roadPt = (a, r, lane) => { const x = towerPos.x + Math.sin(a) * r + Math.cos(a) * lane, z = towerPos.z - Math.cos(a) * r + Math.sin(a) * lane; return new T.Vector3(x, ctx.groundAt(x, z), z); };
-  function spawnKnight(d, siege, lane, hp) {
-    const p = roadPt(d.a, KNIGHT.spawnR + S.spawnRng() * 10, lane), e = ctx.makeEnemy(p.x, p.y + 3, p.z, 'knight'), u = e.userData;
+  function spawnKnight(d, siege, lane, hp, marchDelay) {
+    const p = roadPt(d.a, KNIGHT.spawnR + S.spawnRng() * 6, lane), e = ctx.makeEnemy(p.x, p.y + 3, p.z, 'knight'), u = e.userData;
     e.scale.multiplyScalar((siege ? KNIGHT.siegeSize : KNIGHT.size) / (u.grow || 1)); e.updateMatrixWorld(true);
     const box = new T.Box3().setFromObject(e); u.foot = e.position.y - box.min.y; u.radius = Math.max(1, (box.max.x - box.min.x) * .35);
     if (siege) e.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.emissive?.set(0x7a1a10); } });
-    u.hp = u.maxHp = hp; u.nightWave = true; u.raid = {dir: d, ground: true, siege, lane, wp: 0, cd: 0, walk: S.spawnRng() * 6};
+    u.hp = u.maxHp = hp; u.nightWave = true; u.raid = {dir: d, ground: true, siege, lane, marchDelay, cd: 0, walk: S.spawnRng() * 6};
     e.position.y = p.y + u.foot + Math.abs(Math.sin(u.raid.walk)) * .3;
     const lamp = new T.Mesh(raidOrbGeo, raidOrbMat); lamp.scale.setScalar(.35 / Math.max(.2, e.scale.y)); lamp.position.y = box.max.y - e.position.y + .3; lamp.position.y /= e.scale.y; e.add(lamp);
     S.raiders++;
   }
   function knightStep(e, r, dt) {
+    if (r.marchDelay > 0) { r.marchDelay -= dt; return; }
     const u = e.userData, a = r.dir.a, dist = Math.hypot(e.position.x - towerPos.x, e.position.z - towerPos.z), gate = S.gates[r.dir.id];
     r.cd -= dt;
     // 대상: 4m 안 병사 → 성문(HP>0, 성문 앞 도착) → 탑
@@ -282,8 +293,6 @@ export function createNights(ctx) {
     const to = v.copy(towerPos).add(new T.Vector3(0, 10, 0)).sub(e.position), d = to.length(); to.divideScalar(d || 1);
     e.position.addScaledVector(to, r.speed * dt); e.position.y = Math.max(e.position.y, ctx.groundAt(e.position.x, e.position.z) + 8);
     e.lookAt(towerPos); e.rotateY(Math.PI);
-    const sh = S.shields[r.dir.id];
-    if (false && sh > 0 && d < SHIELD_R) { tutorTower(true); S.stats.blocked++; S.shields[r.dir.id]--; fort.hitWall(r.dir.id, S.shields[r.dir.id]); setBar(); ctx.burst(e.position, 0x9ff0ff, 30, 20, 1); ctx.removeEnemy(e); S.raiders--; ctx.sfx?.('shield_block', e.position); if (S.shields[r.dir.id] <= 0) { delete shieldMesh[r.dir.id]; S.shields[r.dir.id] = 0; ctx.banner('목책 무너짐', r.dir.name, 1.2); } return true; }
     if (d < 22) { tutorTower(false); S.stats.raidHits++; S.towerHp -= RAID_DAMAGE; setBar(); ctx.burst(e.position, 0xff6a2a, 50, 25, 1.4); ctx.shake(.5); ctx.sfx?.('tower_hit', e.position); ctx.removeEnemy(e); S.raiders--; if (S.towerHp <= 0) lose('풍향탑이 무너졌습니다'); return true; }
     return true;
   }
@@ -297,32 +306,81 @@ export function createNights(ctx) {
   // 작업대·풍향탑 상호작용 (ground.js onInteract 훅)
   function onInteract(kind) {
     if (S.phase !== 'day') { if (kind === 'bench' || kind === 'tower') { ctx.banner('밤에는 만들 수 없습니다', '', 1); return true; } return false; }
-    if (kind === 'bench') { ctx.banner('건설은 금빛 원에서', '탑 둘레의 빛나는 자리로 가서 E — 목책 · 망루 · 집', 2.4); return true; }
+    if (kind === 'bench' || kind === 'sera') { openShop(kind); return true; }
     if (kind === 'tower') { openCraft(); return true; }
-    if (kind === 'sera') { gnd.say([{who: '세라', text: `오늘 밤엔 ${S.dirs.map(d => d.name).join('과 ')}이야. 걸어오는 기사는 성문과 창병이 막아 줘. 집을 지으면 사람이 늘고, 막사가 그 사람들을 창병으로 세워.`}]); return true; }
     return false;
   }
-  function promptFor(kind) { if (S.phase !== 'day') return null; if (kind === 'bench') return '작업대 — 건설은 금빛 원에서'; if (kind === 'sera') return 'E — 세라에게 오늘 밤 묻기'; if (kind === 'tower') return `E — 풍향탑 (수리 · 밤을 맞이한다) ${Math.ceil(S.towerHp)}/${TOWER_MAX}`; return null; }
+  function promptFor(kind) { if (S.phase !== 'day') return null; if (kind === 'bench') return 'E — 용술사 이란 · 용 강화'; if (kind === 'sera') return 'E — 마을 상인 세라 · 재료 판매'; if (kind === 'tower') return `E — 풍향탑 (수리 · 밤을 맞이한다) ${Math.ceil(S.towerHp)}/${TOWER_MAX}`; return null; }
   // 제작 메뉴 (간단한 버튼 패널)
   const menu = document.createElement('div'); menu.id = 'craftmenu'; menu.hidden = true; document.body.appendChild(menu);
-  const has = items => Object.entries(items).every(([k, n]) => (gnd.world.bag[k] || 0) >= n);
-  const pay = items => { for (const [k, n] of Object.entries(items)) gnd.world.bag[k] -= n; };
-  const NAME = {branch: '나뭇가지', stone: '돌', shard: '숨결 파편'};
+  function openShop(kind) {
+    const merchant = kind === 'sera';
+    const bag = gnd.world.bag;
+    const sale = Object.entries(SALE_PRICE).reduce((total, [item, price]) => total + bag[item] * price, 0);
+    menu.innerHTML = merchant
+      ? `<b>마을 상인 세라 · 금화 ${S.coins}</b><p>원목 1 → 금화 2 · 돌 1 → 금화 1 · 파편 1 → 금화 3</p><button data-sell ${sale ? '' : 'disabled'}>재료 모두 팔기 · 금화 +${sale}</button><p>성문과 막사는 마을의 건설 자리에서 지으세요. 집의 주민은 막사가 있으면 창병이 됩니다.</p>`
+      : `<b>용술사 이란 · 금화 ${S.coins}</b>` + DRAGON_SHOP.map(u => `<button data-upgrade="${u.id}" ${S.upgrades[u.id] || S.coins < u.cost || S.night < (u.night || 1) ? 'disabled' : ''}>${u.name} · ${S.upgrades[u.id] ? '해금됨' : '금화 ' + u.cost}<small>${u.desc}</small></button>`).join('');
+    menu.insertAdjacentHTML('beforeend', '<button data-x>닫기</button>');
+    if (merchant) {
+      const groundDir = S.dirs.find(d => {
+        const threat = forecastTotals(S.plan)[d.id];
+        return threat && threat.knight + threat.siege > 0;
+      });
+      const orders = [base.pad('barracks'), groundDir && base.pad('gate_' + groundDir.id)].filter(Boolean);
+      for (const pad of orders) {
+        const next = base.next(pad);
+        if (!next) continue;
+        const price = BUILD_COINS[pad.type][pad.level];
+        const order = document.createElement('button');
+        order.type = 'button';
+        order.dataset.order = pad.id;
+        order.disabled = !!pad.busy || S.coins < price;
+        const name = BUILD[pad.type].name + (pad.dir ? ' · ' + pad.dir.name : '');
+        order.textContent = `${name} ${pad.level ? '강화' : '건설'} 주문 · 금화 ${price}`;
+        order.onclick = () => { if (gnd.mode === 'human' && tryBuild(pad)) menu.hidden = true; };
+        menu.querySelector('[data-x]').before(order);
+      }
+    }
+    menu.hidden = false;
+    menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
+    const sell = menu.querySelector('[data-sell]');
+    if (sell) sell.onclick = () => {
+      if (S.phase !== 'day' || gnd.mode !== 'human') return;
+      const total = Object.entries(SALE_PRICE).reduce((sum, [item, price]) => sum + bag[item] * price, 0);
+      if (!total) return;
+      for (const item of Object.keys(SALE_PRICE)) bag[item] = 0;
+      S.coins += total;
+      setBar(); ctx.sfx?.('levelup'); openShop(kind);
+    };
+    for (const button of menu.querySelectorAll('[data-upgrade]')) button.onclick = () => {
+      const item = DRAGON_SHOP.find(u => u.id === button.dataset.upgrade);
+      if (!item || S.phase !== 'day' || gnd.mode !== 'human' || S.upgrades[item.id] || S.coins < item.cost || S.night < (item.night || 1)) return;
+      S.coins -= item.cost;
+      S.upgrades[item.id] = true;
+      if (item.id === 'storm') ctx.evolveStorm?.();
+      setBar(); ctx.sfx?.('levelup'); openShop(kind);
+    };
+  }
   function openCraft() {
-    const opts = [['repair', null]];
-    menu.innerHTML = '<b>풍향탑</b>' + opts.map(([id, d], i) => { const r = RECIPES_N[id], ok = has(r.items) && !(id === 'repair' && S.towerHp >= TOWER_MAX);
-      return `<button data-i="${i}" ${ok ? '' : 'disabled'}><span>${r.name}${d ? ' · ' + d.name : ''}</span><small>${Object.entries(r.items).map(([k, n]) => NAME[k] + ' ' + n).join(' · ')} — ${r.desc}</small></button>`; }).join('') + '<button data-night class="go"><span>밤을 맞이한다</span><small>준비가 끝났으면 — 용이 되어 이륙합니다</small></button><button data-x>닫기</button>';
-    menu.hidden = false; tutorMenuOpened();
-    menu.querySelectorAll('[data-i]').forEach(bt => bt.onclick = () => { const [id, d] = opts[+bt.dataset.i]; const r = RECIPES_N[id]; if (!has(r.items)) return; pay(r.items);
-      const from = gnd.human?.pos ? new T.Vector3().copy(gnd.human.pos) : towerPos.clone();
-      if (id === 'repair') { S.towerHp = Math.min(TOWER_MAX, S.towerHp + 25); setBar(); ctx.focus?.(towerPos.clone().add(new T.Vector3(0, 6, 0)), .35, 3.6); fort.carry(from, towerPos.clone().add(new T.Vector3(0, 5, 0)), r.items, () => fort.repair()); }
-      else { S.shields[d.id] = SHIELD_CHARGES; setBar(); const c = towerPos.clone().addScaledVector(dirVec(d.a).clone(), SHIELD_R); c.y = ctx.groundAt(c.x, c.z) + 3; ctx.focus?.(c, .12, 3.2); fort.carry(from, c, r.items, () => makeShield(d)); }
-      ctx.sfx?.('levelup'); S.crafted++; S.stats.crafted.push(`${S.night}:${id === 'repair' ? '수리' : d.name}`); menu.hidden = true; tutorCrafted(id, d); ctx.banner(r.name + (d ? ' · ' + d.name : ''), r.desc, 1.6); gnd.save(); });
-    menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; tutorMenuClosed(); };
+    const repairPrice = 2;
+    menu.innerHTML = '<b>풍향탑</b>' +
+      `<button data-i="0" ${S.coins < repairPrice || S.towerHp >= TOWER_MAX ? 'disabled' : ''}>탑 수리 · 금화 ${repairPrice}<small>풍향탑 체력 +25</small></button>` +
+      '<button data-night class="go"><span>밤을 맞이한다</span><small></small></button><button data-x>닫기</button>';
+    menu.hidden = false;
+    menu.querySelector('[data-i]').onclick = () => {
+      if (S.phase !== 'day' || gnd.mode !== 'human' || S.coins < repairPrice || S.towerHp >= TOWER_MAX) return;
+      S.coins -= repairPrice;
+      S.towerHp = Math.min(TOWER_MAX, S.towerHp + 25);
+      setBar(); fort.repair(); ctx.sfx?.('ui_click'); menu.hidden = true;
+      S.crafted++; S.stats.crafted.push(`${S.night}:수리`); tutorCrafted('repair');
+    };
+    menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
     const launch = menu.querySelector('[data-night]');
     const groundThreats = Object.entries(forecastTotals(S.plan)).filter(([, count]) => count.knight + count.siege > 0);
     const exposed = groundThreats.filter(([id]) => !(S.gates[id]?.hp > 0)).map(([id]) => DIRS.find(d => d.id === id).name);
-    launch.querySelector('small').textContent = exposed.length
+    launch.querySelector('small').textContent = groundThreats.length && !army.soldiers.length
+      ? '지상 기사가 오지만 배치된 창병이 없습니다 · 막사에서 모집할 수 있습니다'
+      : exposed.length
       ? `${exposed.join('·')}에 성문이 없습니다 · 지금 출전할 수 있습니다`
       : '해질녘에 용으로 변신해 이륙합니다';
     launch.onclick = () => { menu.hidden = true; if (S.phase === 'day') startNight(); };
@@ -331,21 +389,26 @@ export function createNights(ctx) {
   // ── 건설 자리: 걸어가서 E로 짓기 / 올리기 ──
   for (const p of base.pads) gnd.addInteract({id: 'pad_' + p.id, pos: p.pos,
     get label() { if (S.phase !== 'day') return BUILD[p.type].name; const nx = base.next(p), nm = BUILD[p.type].name + (p.dir ? ' · ' + p.dir.name : '');
-      if (!nx) return nm + ' (최고 단계)'; return `E — ${nm} ${p.level ? '강화' : '짓기'} (${costText(nx.cost)}) · ${nx.desc}`; },
+      if (!nx) return nm + ' (최고 단계)'; return `E — ${nm} ${p.level ? '강화' : '짓기'} (금화 ${BUILD_COINS[p.type][p.level]}) · ${nx.desc}`; },
     onUse() { tryBuild(p); }});
   function tryBuild(p) {
     if (S.phase !== 'day') { ctx.banner('밤에는 지을 수 없습니다', '', 1); return; }
     if (p.busy) return; const nx = base.next(p), nm = BUILD[p.type].name + (p.dir ? ' · ' + p.dir.name : '');
     if (!nx) { ctx.banner(nm, '이미 최고 단계입니다', 1.2); return; }
-    if (!has(nx.cost)) { const b = gnd.world.bag; ctx.banner('재료 부족', Object.entries(nx.cost).map(([k, n]) => `${NAME[k]} ${b[k] || 0}/${n}`).join(' · '), 1.8); return; }
-    pay(nx.cost); p.busy = true; ctx.focus?.(p.pos.clone().add(new T.Vector3(0, 3, 0)), .2, 2.2);
-    const from = gnd.human?.pos ? new T.Vector3().copy(gnd.human.pos) : towerPos.clone();
-    fort.carry(from, p.pos.clone().add(new T.Vector3(0, 1.5, 0)), nx.cost, () => {
+    const price = BUILD_COINS[p.type][p.level];
+    if (S.coins < price) { ctx.banner('금화가 부족합니다', '세라에게 재료를 팔아 금화를 받으세요', 1.8); return; }
+    S.coins -= price;
+    setBar();
+    p.busy = true;
+    ctx.sfx?.('ui_click');
+    const from = gnd.human?.pos.clone() || towerPos.clone();
+    fort.carry(from, p.pos.clone().add(new T.Vector3(0, 1.5, 0)), {coin: 1}, () => {
       base.build(p.id); p.busy = false; S.crafted++; S.stats.crafted.push(`${S.night}:${p.id}:${p.level}`);
       if (p.type === 'gate') { const m = base.info(p).hp; S.gates[p.dir.id] = {hp: m, max: m}; fort.buildWall(p.dir, .2, 6); base.gateState(p.dir.id, 1); }
       if (p.type === 'house' || p.type === 'barracks') refreshPeople();
       setBar();
       ctx.banner(`${nm} ${p.level > 1 ? p.level + '단계' : '완성'}`, base.info(p).desc, 1.8); ctx.sfx?.('levelup'); tutorBuilt(); gnd.save(); });
+    return true;
   }
 
   // ── 첫 낮·밤 안내 (docs/NIGHTS_ONBOARDING.md, Codex 설계) — 실제 행동으로만 진행, 시간은 멈추지 않음. 1번째 낮·밤에만 ──
@@ -354,16 +417,14 @@ export function createNights(ctx) {
   const tutorEl = document.createElement('div'); tutorEl.id = 'tutor'; tutorEl.hidden = true; document.getElementById('hud').appendChild(tutorEl);
   const TU = {step: 0, hide: 0, bag0: 0, hit: false, block: false};
   const bagSum = () => Object.values(gnd.world.bag || {}).reduce((a, n) => a + (n || 0), 0);
-  const canCraft = () => base.pads.some(p => base.next(p) && has(base.next(p).cost));
+  const canCraft = () => S.coins >= BUILD_COINS.gate[0];
   function tutor(html, sec = 0) { tutorEl.innerHTML = html; tutorEl.hidden = false; TU.hide = sec; }
   function tutorOff() { tutorEl.hidden = true; TU.hide = 0; }
-  const need = () => { const b = gnd.world.bag || {}, f = (k, n) => `${NAME[k]} ${Math.min(b[k] || 0, n)}/${n}`;
-    return `막사: ${Object.entries(BUILD.barracks.levels[0].cost).map(([k, n]) => f(k, n)).join(' · ')}<br>성문: ${Object.entries(BUILD.gate.levels[0].cost).map(([k, n]) => f(k, n)).join(' · ')}`; };
   function tutorStep(step) {
     if (S.night !== 1) { TU.step = 99; tutorOff(); return; }
     TU.step = step;
-    if (step === 1) tutor(`<b>${K.move} · ${K.look}</b>빛나는 재료에 다가가 <kbd>${K.use}</kbd>`);
-    else if (step === 2) tutor(`<b>재료를 모으세요</b>${need()}`);
+    if (step === 1) tutor(`<b>${K.move} · ${K.look}</b>표시된 나무 앞에서 <kbd>${K.use}</kbd>`);
+    else if (step === 2) tutor(`<b>원목을 세라에게 팔아 금화를 받으세요</b>성문 금화 5 · 막사 금화 6`);
     else if (step === 3) tutor(`<b>탑 둘레 금빛 원으로 가서 <kbd>${K.use}</kbd></b>빨간 깃발 집(주민) · 초록 깃발 막사(주민→병사) · 노란 깃발 성문 · 파란 깃발 망루`);
     else if (step === 4) tutor(`<b>더 지어도 되고, 준비되면</b>풍향탑에서 <kbd>${K.use}</kbd> → 밤을 맞이한다 (낮은 시간 제한 없음)`);
     else if (step === 6) tutor('<b>밤이 온다</b>용이 되어 이륙합니다 — 망루와 목책이 함께 싸웁니다', 5);
@@ -373,12 +434,10 @@ export function createNights(ctx) {
     if (TU.hide > 0 && (TU.hide -= dt) <= 0) tutorOff();
     if (S.phase !== 'day' || S.night !== 1) return;
     if (TU.step === 1 && bagSum() > TU.bag0) tutorStep(canCraft() ? 3 : 2);
-    else if (TU.step === 2) { if (canCraft()) tutorStep(3); else tutorEl.innerHTML = `<b>재료를 모으세요</b>${need()}`; }
+    else if (TU.step === 2 && canCraft()) tutorStep(3);
   }
   const tutorBuilt = () => { if (S.night === 1 && TU.step >= 1 && TU.step <= 3) tutorStep(4); };
   const tutorCrafted = (id, d) => { if (TU.step > 5 || S.night !== 1) return; TU.step = 5; tutor(id === 'repair' ? '<b>풍향탑 수리 완료</b>' : `<b>${d.name} 목책 방벽 완성</b>남은 방향을 먼저 지키세요`, 4); };
-  const tutorMenuOpened = () => {};
-  const tutorMenuClosed = () => {};
   const tutorKill = () => { if (TU.step === 7) tutorOff(); };
   const tutorTower = blocked => { if (S.night !== 1) return;
     if (blocked && !TU.block) { TU.block = true; tutor('<b>목책이 막았습니다</b>남은 횟수는 위 풍향탑 표시', 4); }

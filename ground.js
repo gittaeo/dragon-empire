@@ -144,7 +144,7 @@ export function createGround(ctx) {
   const seraLamp = new T.Mesh(new T.SphereGeometry(.12, 8, 6), new T.MeshBasicMaterial({color: 0xffc24a})); seraLamp.position.set(.42, .85, .1); sera.add(seraLamp);
 
   // 채집물: 필요량보다 많이 배치(진행 막힘 방지). id는 저장용
-  const spots = [
+  const spots = NL ? [] : [
     ...[[-20, 8], [-28, -14], [6, 22], [-14, 26], [24, 16]].map((p, i) => ({id: 'branch' + i, type: 'branch', d: p})),
     ...[[18, -26], [-6, -24], [30, -2], [-30, 4], [2, 30]].map((p, i) => ({id: 'stone' + i, type: 'stone', d: p})),
     ...[[20, -14], [-22, -24]].map((p, i) => ({id: 'shard' + i, type: 'shard', d: p})),
@@ -153,11 +153,36 @@ export function createGround(ctx) {
   const shardMat = new T.MeshStandardMaterial({color: 0xffc85a, emissive: 0xff8a2a, emissiveIntensity: 1.4});
   const gatherRing = NL ? new T.RingGeometry(.52, .59, 24).rotateX(-Math.PI / 2) : null;
   const gatherGlow = NL ? new T.MeshBasicMaterial({color: 0xffce82, transparent: true, opacity: .85, depthWrite: false}) : null;
+  const axe = NL ? new T.Group() : null;
+  let harvesting = null;
+  if (axe) {
+    const handle = new T.Mesh(new T.CylinderGeometry(.035, .04, .78, 8), wood);
+    const blade = new T.Mesh(new T.BoxGeometry(.29, .17, .07), mat(0x7d8b98, {metalness: .55}));
+    blade.position.set(.1, .36, 0);
+    axe.add(handle, blade);
+    axe.visible = false;
+  }
   function makeSpot(s) {
     const p = placeOnGround(s.d[0], s.d[1]); let m;
-    if (s.type === 'branch') { m = new T.Group(); for (let k = 0; k < 3; k++) { const b = new T.Mesh(branchGeo, wood); b.rotation.set(Math.PI / 2, 0, k * .8); b.position.y = .1 + k * .05; m.add(b); } }
-    else if (s.type === 'stone') { m = new T.Mesh(stoneGeo, mat(0x8b8780)); m.position.y = .25; const g = new T.Group(); g.add(m); m = g; }
-    else { m = new T.Group(); const c = new T.Mesh(shardGeo, shardMat); c.position.y = .7; c.scale.y = 1.6; m.add(c); }
+    if (NL && s.type === 'branch') {
+      m = new T.Group();
+      const trunk = new T.Mesh(new T.CylinderGeometry(.14, .29, 3.8, 8), wood);
+      trunk.position.y = 1.9;
+      trunk.castShadow = true;
+      m.add(trunk);
+      for (let i = 0; i < 3; i++) {
+        const leaves = new T.Mesh(new T.ConeGeometry(1.44 - i * .25, 2.0, 9), mat([0x344a37, 0x425b3f, 0x52694a][i]));
+        leaves.position.y = 2.55 + i * .72;
+        leaves.castShadow = true;
+        m.add(leaves);
+      }
+      s.stump = new T.Mesh(new T.CylinderGeometry(.25, .3, .38, 8), wood);
+      s.stump.position.copy(p); s.stump.position.y += .19;
+      s.stump.visible = world.collected.includes(s.id);
+      root.add(s.stump);
+    } else if (s.type === 'branch') { m = new T.Group(); for (let k = 0; k < 3; k++) { const b = new T.Mesh(branchGeo, wood); b.rotation.set(Math.PI / 2, 0, k * .8); b.position.y = .1 + k * .05; m.add(b); } }
+    else if (s.type === 'stone') { m = new T.Mesh(stoneGeo, mat(0x8b8780)); m.position.y = NL ? .53 : .25; if (NL) m.scale.set(2.4, 1.9, 1.9); const g = new T.Group(); g.add(m); m = g; }
+    else { m = new T.Group(); const c = new T.Mesh(shardGeo, shardMat); c.position.y = .7; c.scale.y = 1.6; m.add(c); if (NL) m.add(new T.Mesh(stoneGeo, mat(0x4d4944))); }
     if (gatherRing) {
       const ring = new T.Mesh(gatherRing, gatherGlow);
       ring.position.y = .09;
@@ -169,17 +194,49 @@ export function createGround(ctx) {
 
 
   // 인간형 주인공 (같은 주인공의 다른 모습: 망토 색은 혈통 색)
-  human = person(0x7a2a1a, 0xeec9a5, 0x2a1a12); human.visible = false; scene.add(human);
+  human = person(0x7a2a1a, 0xeec9a5, 0x2a1a12); human.visible = false; scene.add(human); if (axe) human.add(axe);
   const ember = new T.Mesh(new T.SphereGeometry(.07, 8, 6), new T.MeshBasicMaterial({color: 0xffa23a})); ember.position.set(0, 1.25, -.29); human.add(ember);
   // --- 승인된 여성 폴리모프 모델(Codex 제작, manifest 'polymorph_female'). 클립이 없어 뼈대를 절차적으로 움직여 걷게 함
-  let hero = null, heroAmt = 0, heroMixer = null, heroWalk = null; const bones = {}, rest = {}, axis = {};
+  let hero = null, heroAmt = 0, heroMixer = null, heroWalk = null, heroRun = null, runBlend = 0; const bones = {}, rest = {}, axis = {};
   const BONES = ['Hips', 'Spine', 'Spine01', 'Spine02', 'neck', 'LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm'];
+  function retargetRun(clip, source, target) {
+    const tracks = [];
+    const q = new T.Quaternion();
+    for (const track of clip.tracks) {
+      const {nodeName, propertyName} = T.PropertyBinding.parseTrackName(track.name);
+      const from = T.PropertyBinding.findNode(source, nodeName);
+      const to = T.PropertyBinding.findNode(target, nodeName);
+      if (!from?.isBone || !to?.isBone || propertyName !== 'quaternion') continue;
+      const converted = track.clone();
+      const inverseRest = from.quaternion.clone().invert();
+      const correction = to.quaternion.clone().multiply(inverseRest);
+      for (let i = 0; i < converted.values.length; i += 4) {
+        q.fromArray(converted.values, i).premultiply(correction).normalize().toArray(converted.values, i);
+      }
+      tracks.push(converted);
+    }
+    // Keep target proportions and let gameplay move the character across the ground.
+    return tracks.length >= 18 ? new T.AnimationClip(clip.name, clip.duration, tracks) : null;
+  }
   async function loadHero() {
     if (!ctx.loadModel || hero) return false;
     // 미리보기(?hero=rerig): 정면 보정 후 재리깅한 모델 + 여성 걷기 클립 (assets/pending, 사용자 승인 전 기본값 아님)
     const PREVIEW = new URLSearchParams(location.search).get('hero') === 'rerig';
     const m = await ctx.loadModel('polymorph_female', {height: 1.75, feet: true, file: PREVIEW ? 'pending/polymorph_female_rerig2_walk.glb' : null}); if (!m) return false;
-    if (PREVIEW && m.userData.animations?.length) { heroMixer = new T.AnimationMixer(m); heroWalk = heroMixer.clipAction(m.userData.animations[0]); heroWalk.play(); heroWalk.setEffectiveWeight(0); for (const c of human.children) c.visible = false; human.add(m); hero = m; return true; }
+    if (PREVIEW && m.userData.animations?.length) {
+      heroMixer = new T.AnimationMixer(m);
+      heroWalk = heroMixer.clipAction(m.userData.animations[0]).play().setEffectiveWeight(0);
+      for (const c of human.children) c.visible = false;
+      human.add(m);
+      hero = m;
+      if (new URLSearchParams(location.search).get('run') === '1') {
+        const source = await ctx.loadModel('polymorph_female', {height: 1.75, feet: true, file: 'pending/polymorph_female_rerig2_run.glb'});
+        const clip = source?.userData.animations?.find(a => /run/i.test(a.name));
+        const run = clip && retargetRun(clip, source, m);
+        if (run) heroRun = heroMixer.clipAction(run).play().setEffectiveWeight(0);
+      }
+      return true;
+    }
     // 이 GLB는 실제로 모델 +X를 바라봄(발끝 측정) — manifest의 '+Z' 보정만으로는 옆을 봐서 게 걸음이 됨.
     // 진행 방향(-Z)을 보도록 -90° 더 돌린 뒤 흔들기 축(몸의 좌우)을 계산한다
     m.rotation.order = 'XZY'; m.rotation.y = -Math.PI / 2; // XZY: 좌우 흔들림(z)·앞기울임(x)이 진행 방향 기준이 되도록
@@ -196,7 +253,14 @@ export function createGround(ctx) {
   function pose(n, ang) { const b = bones[n]; if (b) b.quaternion.copy(rest[n]).premultiply(_q.setFromAxisAngle(axis[n], ang)); }
   function animateHero(t, moving, dt, run) {
     heroAmt += ((moving ? 1 : 0) - heroAmt) * Math.min(1, dt * 8);
-    if (heroMixer) { heroWalk.setEffectiveWeight(heroAmt); heroWalk.timeScale = run ? 1.6 : 1.05; heroMixer.update(dt); return; } // 재리깅 모델: 실제 걷기 클립
+    if (heroMixer) {
+      runBlend += ((run && heroRun ? 1 : 0) - runBlend) * Math.min(1, dt * 10);
+      heroWalk.setEffectiveWeight(heroAmt * (1 - runBlend));
+      heroWalk.timeScale = run && !heroRun ? 1.6 : 1.05;
+      heroRun?.setEffectiveWeight(heroAmt * runBlend);
+      heroMixer.update(dt);
+      return;
+    }
     // 이 GLB의 자동 리깅은 다리 뼈가 메시와 어긋나 있음(좌우 엉덩이 뼈가 앞뒤 배치, 오른무릎 이탈 — 측정) →
     // 다리·팔 뼈를 돌리면 메시가 찢어지듯 보임. 재리깅 전까지는 뼈를 쉬는 자세로 두고 몸 전체만 걷는 느낌으로 흔든다.
     const a = heroAmt, k = run ? 1.4 : 1;
@@ -210,7 +274,7 @@ export function createGround(ctx) {
 
   // --- 저장된 진행 반영
   function applyWorldVisuals() {
-    bench.visible = world.built.workbench; benchSite.visible = !world.built.workbench;
+    bench.visible = !NL && world.built.workbench; benchSite.visible = !world.built.workbench;
     const lit = world.built.tower; lanternMat.emissive.set(lit ? 0xffa23a : 0x000000); lanternMat.emissiveIntensity = lit ? 2.2 : 0; towerLight.intensity = lit ? 60 : 0;
     if (lit) { vaneHub.children[1].rotation.z = Math.PI / 2; }
     for (const s of spots) s.mesh.visible = !world.collected.includes(s.id);
@@ -282,7 +346,7 @@ export function createGround(ctx) {
     if (world.step <= 2) { setStep('meet'); say(MISSION01.meet, () => { setStep('gather'); ctx.reward?.('quest_meet', 'quest', 40, '세라 만나기'); }); } save();
   }
   function toDragon() {
-    if (mode !== 'human' || anim) return false;
+    if (mode !== 'human' || anim || harvesting) return false;
     const c = evaluateLanding(terrain, hp.pos.x, hp.pos.y, hp.pos.z, ctx.scale(), {checkAltitude: false, props});
     if (!c.ok) { ctx.banner('용으로 돌아갈 수 없음', c.reason === '시제품에서는 풍향탑 공터 안에서만 착륙할 수 있습니다' ? '공터 안으로 돌아가세요' : c.reason + ' — 넓은 곳으로 이동하세요', 1.8); return false; }
     player.position.set(hp.pos.x, c.y + 2.2 * ctx.scale(), hp.pos.z);
@@ -308,13 +372,20 @@ export function createGround(ctx) {
     return best;
   }
   function interact() {
+    if (harvesting) return;
     if (dialog) { nextLine(); return; }
     const n = nearest(); if (!n) return;
     const bag = world.bag, st = step();
     if (n.kind === 'custom') { n.item.onUse(); return; }
     if (['sera', 'bench', 'tower', 'site'].includes(n.kind) && world.step >= STEPS.indexOf('done') && ctx.onInteract?.(n.kind) === true) return; // 첫 임무 이후는 임무 시스템이 우선
     if (n.kind === 'gather') {
-      const s = n.spot; world.collected.push(s.id); bag[s.type]++; s.mesh.visible = false;
+      const s = n.spot;
+      if (NL && s.type === 'branch') {
+        hp.yaw = Math.atan2(hp.pos.x - s.pos.x, hp.pos.z - s.pos.z);
+        harvesting = {spot: s, elapsed: 0, impact: false};
+        return;
+      }
+      world.collected.push(s.id); bag[s.type]++; s.mesh.visible = false;
       ctx.burst(s.pos.clone().add(v.set(0, .6, 0)), s.type === 'shard' ? 0xffc85a : 0xd9c8a0, 18, 5, .4); ctx.sfx?.(s.type === 'shard' ? 'levelup' : 'ui_click');
       ctx.banner(`${ITEM_NAMES[s.type]} +1`, MISSION01.pickup[s.type] || '', 1.2);
       if (st === 'meet' || st === 'gather') { setStep('gather'); if (canAfford(bag, GATHER_GOAL) || (bag.branch >= 3 && bag.stone >= 3 && bag.shard >= 1)) { setStep('workbench'); say(MISSION01.gathered); } }
@@ -395,7 +466,32 @@ export function createGround(ctx) {
       if (anim.kind === 'toDragon') { player.visible = true; dragonMul = Math.max(.02, e); human.scale.setScalar(Math.max(.02, 1 - e)); }
       if (a >= 1) { const k = anim.kind; anim = null; dragonMul = 1; human.scale.setScalar(1); ({land: finishLand, takeoff: finishTakeoff, toHuman: finishToHuman, toDragon: finishToDragon})[k](); }
     }
-    if (mode === 'human' && !anim) updateHuman(dt, keys, ts);
+    if (mode === 'human' && !anim) {
+      if (harvesting) {
+        const h = harvesting;
+        h.elapsed += dt;
+        human.rotation.y = hp.yaw;
+        axe.visible = true;
+        axe.position.set(.48, 1.1, -.38);
+        axe.rotation.set(-.8 - Math.sin(Math.min(1, h.elapsed / .47) * Math.PI) * 1.8, 0, -.25);
+        if (!h.impact && h.elapsed >= .38) {
+          h.impact = true;
+          ctx.sfx?.('wood_break', h.spot.pos);
+          ctx.burst(h.spot.pos.clone().add(v.set(0, .9, 0)), 0xba8a52, 20, 6, .55);
+        }
+        h.spot.mesh.rotation.z = Math.max(0, Math.min(1.55, (h.elapsed - .4) * 3));
+        if (h.elapsed >= .94) {
+          world.collected.push(h.spot.id);
+          world.bag.branch++;
+          h.spot.mesh.visible = false;
+          h.spot.stump.visible = true;
+          axe.visible = false;
+          harvesting = null;
+          ctx.banner('원목 +1', '마을 상인 세라가 원목을 삽니다', 1.3);
+          save();
+        }
+      } else updateHuman(dt, keys, ts);
+    }
     if (mode === 'landed' && !anim) { const gy = hAt(player.position.x, player.position.z); player.position.y += (Math.max(gy, W) + 2.2 * ctx.scale() - player.position.y) * Math.min(1, dt * 4); }
     // 착륙 가능 여부 미리보기(공중, 공터 근처)
     if (mode === 'air' && !anim) landCheck = Math.hypot(player.position.x - ZONE.x, player.position.z - ZONE.z) < ZONE.r + 60 ? evaluateLanding(terrain, player.position.x, player.position.y, player.position.z, ctx.scale(), {props}) : {ok: false, reason: 'far'};
@@ -410,7 +506,7 @@ export function createGround(ctx) {
     const landOk = !ctx.canLand || ctx.canLand();
     const show = {land: landOk && mode === 'air' && far < ZONE.r + 60, morph: mode === 'landed', dragon: mode === 'human', interact: mode === 'human' && !!prompt, takeoff: mode === 'landed'};
     const p = mode === 'human' && prompt ? promptText(prompt) : mode === 'air' && landOk && far < ZONE.r + 60 ? (landCheck.ok ? '착륙할 수 있습니다 — G' : landCheck.reason) : '';
-    const bagTxt = mode !== 'air' || st !== 'land' ? `나뭇가지 ${bag.branch} · 돌 ${bag.stone} · 숨결 파편 ${bag.shard}${bag.kit ? ' · 수리 키트 1' : ''}` : '';
+    const bagTxt = mode !== 'air' || st !== 'land' ? `${NL ? '원목' : '나뭇가지'} ${bag.branch} · 돌 ${bag.stone} · 숨결 파편 ${bag.shard}${bag.kit ? ' · 수리 키트 1' : ''}` : '';
     const key = JSON.stringify([show, p, bagTxt, landCheck.ok]);
     if (key === hudKey) return; hudKey = key;
     for (const [a, on] of Object.entries(show)) hud.querySelector(`[data-a=${a}]`).hidden = !on;
@@ -421,7 +517,10 @@ export function createGround(ctx) {
   function promptText(n) {
     if (n.kind === 'custom') return n.item.label;
     if (world.step >= STEPS.indexOf('done')) { const o = ctx.promptFor?.(n.kind); if (o) return o; }
-    if (n.kind === 'gather') return `E — ${ITEM_NAMES[n.spot.type]} 줍기`;
+    if (n.kind === 'gather') {
+      if (!NL) return `E — ${ITEM_NAMES[n.spot.type]} 줍기`;
+      return {branch: 'E — 도끼로 나무 베기', stone: 'E — 바위에서 돌 캐기', shard: 'E — 광맥에서 숨결 파편 채취'}[n.spot.type];
+    }
     if (n.kind === 'sera') return 'E — 세라와 대화';
     if (n.kind === 'site') return 'E — 작업대 짓기 (나뭇가지 2 · 돌 2)';
     if (n.kind === 'bench') return 'E — 수리 키트 만들기 (나뭇가지 1 · 돌 1 · 숨결 파편 1)';
@@ -456,10 +555,10 @@ export function createGround(ctx) {
     addInteract(x) { extras.push(x); return x; }, removeInteract(id) { const i = extras.findIndex(x => x.id === id); if (i >= 0) extras.splice(i, 1); },
     addGather(id, type, dx, dz) { if (spots.some(q => q.id === id)) return; spots.push(makeSpot({id, type, d: [dx, dz]})); },
     say: (lines, done) => say(lines, done), makePerson: (c, sk, h) => { const g = person(c, sk, h); root.add(g); return g; }, placeOnGround: (dx, dz) => placeOnGround(dx, dz),
-    get talkingNow() { return !!dialog; }, loadHero, get heroLoaded() { return !!hero; },
+    get talkingNow() { return !!dialog; }, loadHero, get heroLoaded() { return !!hero; }, get locomotionClips() { return {walk: heroWalk?.getClip().name || null, run: heroRun?.getClip().name || null}; },
     update, restore, tryLand, takeoff, toHuman, toDragon, interact, objective, save,
-    get mode() { return mode; }, get animating() { return !!anim; }, get dragonMul() { return dragonMul; }, get talking() { return !!dialog; }, get busy() { return !!anim || !!dialog; }, get world() { return world; }, get loadedFrom() { return from; },
-    get human() { return hp; }, get landCheck() { return landCheck; }, spots, positions: {tower: towerPos, bench: benchPos, sera: seraPos},
+    get mode() { return mode; }, get animating() { return !!anim; }, get dragonMul() { return dragonMul; }, get talking() { return !!dialog; }, get busy() { return !!anim || !!dialog || !!harvesting; }, get world() { return world; }, get loadedFrom() { return from; },
+    get harvesting() { return !!harvesting; }, get human() { return hp; }, get landCheck() { return landCheck; }, spots, positions: {tower: towerPos, bench: benchPos, sera: seraPos},
     hideHud(v) { hud.hidden = v; }, updateCamera: updateCameraHuman,
   };
 }

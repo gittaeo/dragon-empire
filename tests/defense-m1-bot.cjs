@@ -22,7 +22,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       replace('bolts.push({o: b, prev:', 'window.__shots.fired++; bolts.push({o: b, prev:');
       replace('{ damageBoss(b.dmg, b.o.position); skills.onBoltHit', '{ window.__shots.hit(b); damageBoss(b.dmg, b.o.position); skills.onBoltHit');
       replace('const at = b.o.position.clone(); damageEnemy(hit, b.dmg,', 'window.__shots.hit(b); const at = b.o.position.clone(); damageEnemy(hit, b.dmg,');
-      replace('hitEnemy: (e, n) => { autoHit = true;', "hitEnemy: (e, n, source) => { if (source === 'soldier' && e.userData.hp <= n) window.__soldierKills++; autoHit = true;");
+      replace('function killEnemy(e) {', "function killEnemy(e) { if (e.userData.defenseSource === 'soldier') window.__soldierKills++;");
       src='window.__soldierKills=0; window.__shots={fired:0,hits:0,seen:new WeakSet(),hit(b){if(!this.seen.has(b)){this.seen.add(b);this.hits++}}};\n'+src;
       await route.fulfill({status:200,contentType:'text/javascript; charset=utf-8',body:src});
     });
@@ -31,6 +31,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
     await page.locator('#begin').click();
     const ids=['n1_branch0','n1_branch1','n1_branch2','n1_branch3','n1_branch4','n1_stone0','n1_stone1','n1_stone2'];
     for(const id of ids){await page.evaluate(id=>{const g=window.__game,s=g.ground.spots.find(x=>x.id===id);if(!s)throw Error('missing '+id);g.ground.human.pos.copy(s.pos)},id);await page.keyboard.press('e');await page.waitForFunction(id=>window.__game.ground.world.collected.includes(id),id,{timeout:10000});}
+    await page.evaluate(()=>{const g=window.__game;g.ground.human.pos.copy(g.ground.positions.sera)});await page.keyboard.press('e');await page.locator('#craftmenu [data-sell]').click();await page.locator('#craftmenu [data-x]').click();
     const dir=await page.evaluate(()=>window.__game.nights.state.dirs[0].id);
     for(const id of ['barracks','gate_'+dir]){await page.evaluate(id=>{const g=window.__game;g.ground.human.pos.copy(g.nights.base.pad(id).pos)},id);await page.keyboard.press('e');await page.waitForFunction(id=>window.__game.nights.base.pad(id).level===1,id,{timeout:30000});}
     await page.evaluate(()=>{const g=window.__game;g.ground.human.pos.copy(g.ground.positions.tower)});await page.keyboard.press('e');await page.locator('#craftmenu [data-night]').click();

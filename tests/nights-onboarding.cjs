@@ -15,6 +15,7 @@ const path = require('node:path');
       const hook = `\nwindow.__onboardTest = {
         state: () => ({tutorial:nights.debug.tutorial, phase:nights.state.phase, time:nights.state.t, bag:{...gnd.world.bag}}),
         goSpot: id => { const s=gnd.spots.find(x=>x.id===id); if(!s) throw Error('missing spot '+id); gnd.human.pos.copy(s.pos); },
+        goMerchant: () => gnd.human.pos.copy(gnd.positions.sera),
         goTower: () => gnd.human.pos.copy(gnd.positions.tower),
         goWall: () => gnd.human.pos.copy(nights.base.pads.find(p => p.type === "gate").pos),
         lose: () => nights.debug.lose('test')
@@ -27,11 +28,17 @@ const path = require('node:path');
     await page.waitForFunction(() => !!window.__onboardTest);
     await page.locator('#begin').click();
     await waitStep(1);
-    assert.match((await state()).tutorial.text, /재료/);
-    for (const [id, step] of [['n1_branch0', 2], ['n1_branch1', 2], ['n1_stone0', 3]]) {
+    assert.match((await state()).tutorial.text, /나무/);
+    for (const [id, step] of [['n1_branch0', 2], ['n1_branch1', 2], ['n1_stone0', 2]]) {
       await page.evaluate(id => window.__onboardTest.goSpot(id), id);
-      await page.keyboard.press('e'); await waitStep(step);
+      await page.keyboard.press('e');
+      await page.waitForFunction(id => window.__game.ground.world.collected.includes(id), id);
+      await waitStep(step);
     }
+    await page.evaluate(() => window.__onboardTest.goMerchant());
+    await page.keyboard.press('e');
+    await page.locator('#craftmenu [data-sell]').click(); await waitStep(3);
+    await page.locator('#craftmenu [data-x]').click();
     await page.evaluate(() => window.__onboardTest.goWall());
     await page.keyboard.press('e'); await waitStep(4);
     await page.evaluate(() => window.__onboardTest.goTower());

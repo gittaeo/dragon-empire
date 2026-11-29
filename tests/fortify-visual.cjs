@@ -31,6 +31,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
     await page.goto('http://127.0.0.1:4178/?mode=nights&seed=1');
     await page.waitForFunction(()=>!!window.__fortTest);await page.locator('#begin').click();
     for(const id of ['n1_branch0','n1_branch1','n1_stone0']) {await page.evaluate(id=>window.__fortTest.moveSpot(id),id);await page.keyboard.press('e');await page.waitForFunction(id=>window.__game.ground.world.collected.includes(id),id);}
+    await page.evaluate(()=>{const g=window.__game;g.ground.human.pos.copy(g.ground.positions.sera)});await page.keyboard.press('e');await page.locator('#craftmenu [data-sell]').click();await page.locator('#craftmenu [data-x]').click();
     const dir=(await state()).dirs[0];
     await page.evaluate(id=>window.__fortTest.moveWall(id),dir);await page.keyboard.press('e');
     await page.waitForFunction(id=>window.__fortTest.state.walls[id]?.count===6,dir,{timeout:30000});
@@ -55,6 +56,7 @@ const fs = require('node:fs'), path = require('node:path'), os = require('node:o
     // Separate independent day: real crafting path for repair, not a direct repair() call.
     await page.reload();await page.waitForFunction(()=>!!window.__fortTest);await page.locator('#begin').click();
     for(const id of ['n1_branch0','n1_branch1','n1_stone0']) {await page.evaluate(id=>window.__fortTest.moveSpot(id),id);await page.keyboard.press('e');await page.waitForFunction(id=>window.__game.ground.world.collected.includes(id),id);}
+    await page.evaluate(()=>{const g=window.__game;g.ground.human.pos.copy(g.ground.positions.sera)});await page.keyboard.press('e');await page.locator('#craftmenu [data-sell]').click();await page.locator('#craftmenu [data-x]').click();
     await page.evaluate(()=>window.__fortTest.moveTower());await page.keyboard.press('e');await page.locator('#craftmenu [data-i="0"]').click();
     await page.waitForFunction(()=>window.__fortTest.state.scaffold,null,{timeout:30000});
     await page.screenshot({path:path.join(os.tmpdir(),'dragon-fortify-repair.png')});

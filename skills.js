@@ -113,8 +113,12 @@ export function createSkillSystem(ctx) {
 
   // ---------- 스킬 시전 ----------
   function cast(slot, path, stage) {
-    const s = skillFor(path, slot, stage);
-    if (!s || cds[slot] > 0) return false;
+    const spec = skillFor(path, slot, stage);
+    if (!spec || cds[slot] > 0) return false;
+    const scale = ctx.rangeScale?.() || 1;
+    const s = {...spec};
+    if (s.r) s.r *= scale;
+    if (s.range) s.range *= scale;
     if (slot === 'ult') { if (ctx.ult() < 100) return false; ctx.setUlt(0); }
     else cds[slot] = s.cd;
     const P = ctx.player.position, aim = ctx.aimPoint(160), storm = path === 'storm';
