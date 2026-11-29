@@ -109,13 +109,13 @@
       "file": "approved/polymorph_female.glb",
       "type": "glb",
       "rigged": true,
-      "animations": [],
+      "animations": ["Walk", "Run"],
       "scale": 1,
       "forward": "+Z",
-      "heightMeters": 1.7,
-      "source": "Codex 제작: 콘셉트 polymorph-turnaround-v1 → Higgsfield image_to_3d(18크레딧) → 인간형 자동 리깅(5크레딧), 텍스처 1024 압축본",
+      "heightMeters": 1.75,
+      "source": "기존 폴리모프 메시 → Higgsfield Meshy 재리깅 a2254e27-1200-4c1b-bdb1-4c7071409ba0 → 걷기 리그에 Run_02 회전 클립 이전, 텍스처 1024",
       "approvedAt": "2026-11-21",
-      "notes": "주인공 여성 폴리모프(뿔·꼬리 노출 콘셉트). 뼈대 24개(Mixamo식 이름), 클립은 기본 자세 1프레임뿐 → ground.js 절차적 걷기. 꼬리 뼈대 없음."
+      "notes": "주인공 여성 폴리모프. 기본 실행에서 실제 Walk·Run 클립을 혼합한다. 뿔·꼬리가 보이며 꼬리 전용 뼈대는 없다."
     }
   ]
 }

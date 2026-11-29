@@ -18,12 +18,12 @@ function mouse(type, button, extra = {}) {
 }
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function startPilot({path = 'flame', engageRange = 420, standoff = 55, aim = 'precise', jitter = 0.025, fireGate = 0.06} = {}) {
+export function startPilot({path = 'flame', engageRange = 420, standoff = 55, aim = 'precise', jitter = 0.025, fireGate = 0.06, castFirstSkill = false} = {}) {
   stopPilot();
   const g = window.__game;
   pilot = {path, held: {}, firing: false, orbit: false, t0: performance.now(), samples: [], events: [],
     minClear: Infinity, minCamClear: Infinity, minCamBody: Infinity, terrainHits: 0, camUnder: 0, camInBody: 0,
-    pauses: 0, frames: 0, lastLevel: 1, hpMin: 100, done: false, aim, jitter, fireGate, aimTarget: null, aimSince: 0, aimPos: null, aimTime: 0};
+    pauses: 0, frames: 0, lastLevel: 1, hpMin: 100, done: false, aim, jitter, fireGate, castFirstSkill, aimTarget: null, aimSince: 0, aimPos: null, aimTime: 0};
   const begin = document.querySelector('#begin');
   if (!document.querySelector('#start').hidden) begin.click();
   pilot.timer = setInterval(() => tick(g, engageRange, standoff), 50);
@@ -79,6 +79,10 @@ function tick(g, engageRange, standoff) {
   }
   if (!p.orbit) { mouse('mousedown', 2); p.orbit = true; }
   if (best) {
+    if (p.castFirstSkill && h.stage >= 2 && bd < 130 && g.skills.cooldowns.skill1 === 0) {
+      key('KeyQ', true); key('KeyQ', false);
+      if (g.skills.cooldowns.skill1 > 0) p.events.push({t:now, ev:'skill1'});
+    }
     if (p.aimTarget !== best) { p.aimTarget = best; p.aimSince = now; p.aimPos = null; }
     // 사람처럼 화면 십자선(카메라 정면)을 적에게 맞춘다
     const cf = g.camera.getWorldDirection(g.camera.position.clone()), cp = g.camera.position;

@@ -12,7 +12,7 @@
 | dragon_drake.glb | Higgsfield gpt_image_2_6 → Meshy 7 d5340204 | 공통 개별 확인 필요 |
 | dragon_wyrm.glb | Higgsfield gpt_image_2_6 61e49281 → Meshy 7 7254b9e3 | 공통 개별 확인 필요 |
 | dragon_emperor.glb | Higgsfield gpt_image_2_6 585ec2c4 → Meshy 7 a5296fd8 | 공통 개별 확인 필요 |
-| polymorph_female.glb | Codex 이미지 콘셉트 → Higgsfield image_to_3d·인간형 리깅. 매니페스트와 원본 콘셉트의 실제 생성 이력 대조 필요 | 공통 개별 확인 필요; 참고 이미지 권리·유사성 검토 필요 |
+| polymorph_female.glb | Codex 이미지 콘셉트 → Higgsfield image_to_3d → Meshy 재리깅 `a2254e27-1200-4c1b-bdb1-4c7071409ba0`. 걷기와 `Run_02` 회전을 하나의 리그에 결합 | 공통 개별 확인 필요. 참고 이미지 권리·유사성 검토 필요 |
 | enemies/lantern_moth.glb | Higgsfield Meshy 7 904eace7, 콘셉트 크롭 | 공통 개별 확인 필요 |
 | enemies/lantern_rider.glb | Higgsfield Meshy 7 e9064cba, 콘셉트 크롭 | 공통 개별 확인 필요 |
 | enemies/chain_knight.glb | Higgsfield Meshy 7 53b6dade, 콘셉트 크롭 | 공통 개별 확인 필요 |

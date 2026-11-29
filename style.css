@@ -194,6 +194,7 @@ body.storm #skills .ico{color:var(--storm);text-shadow:0 0 12px rgba(95,211,255,
 #touch-ui .tc-skills button{--cd:0;position:relative;overflow:hidden}
 #touch-ui .tc-skills button::after{content:"";position:absolute;inset:0;background:conic-gradient(rgba(5,6,10,.75) calc(var(--cd)*360deg),transparent 0);pointer-events:none}
 #touch-ui .tc-skills button.locked{opacity:.4}
+#touch-ui .tc-skills button.ready{outline:2px solid #e9cb88;outline-offset:2px}
 @media (pointer:coarse){#skills{display:none}}
 @media (pointer:coarse) and (max-height:520px){
   #hud .mission{top:8px;right:auto;left:50%;transform:translateX(-50%) scale(.62);transform-origin:top center;min-width:0;width:360px;text-align:center}
@@ -268,6 +269,7 @@ body.nights #bossbar{top:84px}
 #craftmenu button{cursor:pointer;text-align:left;padding:10px 12px;border-radius:4px;border:1px solid rgba(233,196,106,.45);background:rgba(60,44,20,.6);color:var(--text);font:700 13px var(--body)}
 #craftmenu button small{display:block;margin-top:3px;font:400 11px var(--body);color:var(--text-dim)}
 #craftmenu p{max-width:34ch;margin:0;color:var(--text-dim);font:400 12px/1.55 var(--body)}
+#craftmenu .tower-prep-warning{color:#ffce9a}
 #craftmenu button:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
 #craftmenu{max-height:min(65dvh,460px);overflow:auto}
 #craftmenu button:disabled{opacity:.4;cursor:default}
@@ -390,6 +392,7 @@ body.nights:has(#craftmenu:not([hidden])) :is(#tutor, #forecast, #banner, #groun
 #craftmenu .tree-branch button { position: relative; min-height: 106px; background: #222e35; border-color: #597381; }
 #craftmenu .tree-branch button+button { margin-top: 15px; }
 #craftmenu .tree-branch button+button::before { content: ''; position: absolute; top: -16px; left: 50%; height: 15px; border-left: 2px solid #70838c; }
+#craftmenu .tree-branch button[data-upgrade=storm]::before { content: none; }
 #craftmenu .tree-branch button:disabled { opacity: 1; color: #d1d6d9; background: #1a222a; border-color: #3c4d55; }
 #craftmenu .tree-branch button[data-owned=true] { border-color: #87bcaa; }
 .tree-branch em { display: block; margin-top: 7px; font: 600 11px var(--body); color: #e7bc82; }

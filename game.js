@@ -55,6 +55,8 @@ const anim = new FlightAnimator(), animIn = {fwd: 0, side: 0, up: false, down: f
 // 테스트 전용 디버그 카메라: ?animcam=side|front|back|top|tq|tqb (&animdist=거리)
 const params = new URLSearchParams(location.search);
 const playtest = params.get('playtest') === '1';
+const RELEASE = window.DE_RELEASE || null;
+const NIGHTS = params.get('mode') === 'nights' || RELEASE?.mode === 'nights', NIGHTS_SLOT = 9;
 const XP_TEST_MUL = Math.min(20, Math.max(1, +params.get('xp') || 1)); // 테스트 전용: ?xp=8 이면 성장 경험치 8배(진화 확인용)
 if (params.get('live')) import('./live-reload.js'); // 개발용: 옆 창에서 저장 즉시 반영
 const animCam = params.get('animcam'), animDist = +(params.get('animdist') || 16), camOff = new T.Vector3();
@@ -78,7 +80,7 @@ function sfx(name, pos, volume = 1) {
 }
 let ambStage = 0;
 // 테스트 전용: ?lv=20&path=storm 으로 해당 레벨에서 시작 (Lv30은 대관식 없이 엠페러 상태)
-{ const lv = Math.round(+params.get('lv') || 1); if (lv > 1) { level = Math.min(MAX_LEVEL, lv); if (level >= 10) path = params.get('path') === 'storm' ? 'storm' : 'flame'; hp = maxHpForLevel(level) * 1.1; scaleNow = stageScale(level); camDistNow = STAGE.camDist[stageForLevel(level) - 1]; } }
+{ const lv = Math.round(+params.get('lv') || 1); if (!NIGHTS && lv > 1) { level = Math.min(MAX_LEVEL, lv); if (level >= 10) path = params.get('path') === 'storm' ? 'storm' : 'flame'; hp = maxHpForLevel(level) * 1.1; scaleNow = stageScale(level); camDistNow = STAGE.camDist[stageForLevel(level) - 1]; } }
 
 // ---------- 적 (한 개의 템플릿을 clone → 지오메트리·재질 공유, 처치 시 dispose 불필요) ----------
 // M3 적 등급: 등불 나방(약·빠름) / 등불 기수(표준) / 사슬 기사(단단함, 3단계부터). 승인된 GLB가 manifest에 있으면 사용, 없으면 색을 바꾼 절차적 드래곤.
@@ -94,11 +96,11 @@ for (const [k, d] of Object.entries(ENEMY_KINDS)) { const t = dragon(d.fallback[
 const enemies = [];
 const enemyBolts = [], enemyBoltGeometry = new T.SphereGeometry(.8, 8, 6), enemyBoltMaterial = new T.MeshBasicMaterial({color: 0xc08bff}), lanternBoltMaterial = new T.MeshBasicMaterial({color: 0xffb547});
 function pickKind() { const m = KIND_MIX[stage() - 1], r = Math.random(); return r < m[0] ? 'moth' : r < m[0] + m[1] ? 'rider' : 'knight'; }
-function makeEnemy(x, y, z, kind = pickKind()) {
+function makeEnemy(x, y, z, kind = pickKind(), grow = ENEMY_GROW[stage() - 1]) {
   const K = ENEMY_KINDS[kind], e = enemyTemplates[kind].clone(), wings = [];
   e.traverse(o => { if (o.name === 'wing') wings.push(o); });
   e.position.set(x, y, z);
-  const grow = ENEMY_GROW[stage() - 1]; e.scale.multiplyScalar(grow); // 플레이어가 커져도 적이 점처럼 보이지 않게
+  e.scale.multiplyScalar(grow);
   e.userData = {kind, grow, wings, hp: STAGE.enemyHp[stage() - 1] * K.hp, xp: K.xp, speed: K.speed, glb: !!e.userData.glb, phase: Math.random() * 6.28, shootCd: 1.5 + Math.random() * 2.5, dash: 0, dashDir: new T.Vector3(), orbit: Math.random() < .5 ? 1 : -1};
   scene.add(e); enemies.push(e); return e;
 }
@@ -299,12 +301,18 @@ function updateSkillHud() {
     const el = slotEls[slot] ||= $(`#skills [data-slot=${slot}]`); if (!el) continue;
     const sk = skillFor(path, slot, st), cd = skills.cooldowns[slot];
     const frac = !sk ? 1 : slot === 'ult' ? 1 - ult / 100 : cd / sk.cd;
-    const key = (sk ? sk.name : 'x') + Math.round(frac * 40);
+    const key = (sk ? sk.name : 'x') + Math.ceil(Math.max(0, frac) * 40);
     if (el.dataset.key === key) continue; el.dataset.key = key;
-    el.classList.toggle('locked', !sk); el.classList.toggle('ready', !!sk && frac <= 0);
+    const ready = !!sk && frac <= 0;
+    el.classList.toggle('locked', !sk); el.classList.toggle('ready', ready);
     el.style.setProperty('--cd', Math.max(0, frac));
     el.querySelector('em').textContent = sk ? sk.name : `${SLOT_UNLOCK[slot]}단계 해금`;
-    const tb = document.querySelector(`.tc-skills [data-s=${slot}]`); if (tb) { tb.style.setProperty('--cd', Math.max(0, frac)); tb.classList.toggle('locked', !sk); }
+    const tb = document.querySelector(`.tc-skills [data-s=${slot}]`);
+    if (tb) {
+      tb.style.setProperty('--cd', Math.max(0, frac));
+      tb.classList.toggle('locked', !sk); tb.classList.toggle('ready', ready);
+      tb.setAttribute('aria-label', sk ? `${sk.name} · ${ready ? '사용 가능' : '충전 중'}` : `${SLOT_UNLOCK[slot]}단계 진화 후 사용 가능`);
+    }
   }
   const fireEl = $('#skills [data-slot=fire] em'), fname = fireTrait(path, st).name;
   if (fireEl.textContent !== fname) fireEl.textContent = fname;
@@ -443,6 +451,10 @@ function gainXp(amount, source, label = '') {
   if (label) { const el = $('#xptoast'); el.textContent = `+${Math.round(amount)} 경험치 · ${label}`; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); xpToast = 2.2; }
   const beforeLevel = level, beforeStage = stage();
   let st = addExperience({level, xp}, amount);
+  if (nights) {
+    const cap = nights.state.upgrades.wyrm ? 29 : nights.state.upgrades.drake ? 19 : 9;
+    if (st.level > cap) st = {level: cap, xp: xpToNext(cap) - 1};
+  }
   const gate = gateFor(st.level, growth);
   if (gate) {
     const wasHeld = level === gate.level - 1 && xp >= xpToNext(level);
@@ -634,11 +646,11 @@ function updateEnemies(dt) {
   if (!NIGHTS && spawnBudget >= 4 && enemies.length + 4 <= cap && coronation < 0 && !quests?.trialActive) { const n = Math.min(Math.floor(spawnBudget), cap - enemies.length, maxGroup); spawnGroup(n); spawnBudget -= n; }
   shotTokens = Math.min(STAGE.shooters[st - 1], shotTokens + STAGE.shooters[st - 1] / 3 * dt);
   dashTimer -= dt;
-  const contactR = 3.2 * sc + 4 + 2 * (ENEMY_GROW[st - 1] - 1);
+  const contactBase = 3.2 * sc + 4;
   for (const e of [...enemies]) {
     if (nights && nights.raidStep(e, dt)) continue; // 습격자는 풍향탑으로
     const u = e.userData; tmp.subVectors(player.position, e.position); const d = tmp.length(); tmp.divideScalar(d || 1);
-    if (d > 450) { if (u.questTag) continue; groupCenter(_c); e.position.set(_c.x + (Math.random() - .5) * 50, _c.y, _c.z + (Math.random() - .5) * 50); continue; }
+    if (d > 450 && (!NIGHTS || !u.nightWave)) { if (u.questTag) continue; groupCenter(_c); e.position.set(_c.x + (Math.random() - .5) * 50, _c.y, _c.z + (Math.random() - .5) * 50); continue; }
     if (u.dash > 0) { u.dash -= dt; e.position.addScaledVector(u.dashDir, 60 * dt); }
     else if (d > 60) e.position.addScaledVector(tmp, 16 * u.speed * dt);
     else { // 30~60m에서 선회
@@ -647,7 +659,7 @@ function updateEnemies(dt) {
     if (dashTimer <= 0 && u.dash <= 0 && d < 150) { u.dash = 1.5; u.dashDir.copy(tmp); dashTimer = 6; }
     e.position.y = Math.max(e.position.y + Math.sin(time * 2 + u.phase) * dt * 2, ground(e.position.x, e.position.z) + 6);
     e.lookAt(player.position); e.rotateY(Math.PI);
-    if (u.wings.length) { u.wings[0].rotation.z = Math.sin(time * (u.dash > 0 ? 9 : 4) + u.phase) * .22; u.wings[1].rotation.z = -u.wings[0].rotation.z; }
+    if (u.wings.length >= 2) { u.wings[0].rotation.z = Math.sin(time * (u.dash > 0 ? 9 : 4) + u.phase) * .22; u.wings[1].rotation.z = -u.wings[0].rotation.z; }
     else { const f = Math.sin(time * (u.kind === 'moth' ? 14 : 5) + u.phase); e.rotation.z += f * (u.kind === 'moth' ? .05 : .12); if (u.kind === 'moth') e.scale.x = e.scale.z * (1 + f * .12); }
     // 사격: 토큰이 있을 때 140m 안에서 플레이어 예상 위치로 보랏빛 탄
     u.shootCd -= dt;
@@ -658,7 +670,7 @@ function updateEnemies(dt) {
       enemyBolts.push({o, v: tmp2.clone(), life: 4});
     }
     // 접촉: 엠페러는 몸에 닿은 일반 적을 터뜨림(위압), 그 외에는 피해
-    if (d < contactR) {
+    if (d < contactBase + 2 * ((u.grow || 1) - 1)) {
       if (st === 4) { if (u.dash > 0) hurt(maxHp * STAGE.contactDamagePct[3]); killEnemy(e); continue; }
       if (hitTimer <= 0) { hurt(maxHp * STAGE.contactDamagePct[st - 1]); hitTimer = 1; u.dash = 0; e.position.addScaledVector(tmp, -15); }
     }
@@ -719,7 +731,7 @@ function loop() {
     skills.update(dt, raw);
     runTime += dt; invuln = Math.max(0, invuln - dt); hitTimer -= dt;
     const grounded = gnd.mode !== 'air' || gnd.animating;
-    if (!grounded) { const f = updateFlight(dt); boosting = f.boosting; fireBreath(dt, f.firing); updateEnemies(dt); if (!over) updateBoss(dt); if (!over) updateElite(dt); if (!over) updateBolts(dt); }
+    if (!grounded) { const f = updateFlight(nights && coronation < 0 ? raw : dt); boosting = f.boosting; fireBreath(dt, f.firing); updateEnemies(dt); if (!over) updateBoss(dt); if (!over) updateElite(dt); if (!over) updateBolts(dt); }
     else { if (nights) for (const e of [...enemies]) nights.raidStep(e, dt); // 밤에 착륙해도 습격자는 탑으로 계속 옴(Codex 리뷰)
       player.rotation.x *= Math.exp(-6 * raw); player.rotation.y = yaw; flySpeed = 0; animIn.fwd = animIn.side = 0; animIn.up = animIn.down = animIn.boost = false; }
     if (camFocus && (camFocus.t -= raw) > 0 && gnd.mode === 'human' && !gnd.busy) { // 건설 지점 바라보기 (세 밤: 지은 것이 화면에 들어오게)
@@ -795,8 +807,6 @@ function updateTrial(dt) {
 // ---------- 영구 성장 (사용자 확정 2026-11-20: 성장은 영구 저장, 새로 하려면 새 슬롯) ----------
 // 「풍향탑의 세 밤」 모드 (?mode=nights): 별도 저장(슬롯 9), 성장 영구 저장 안 함
 // 출시 빌드(scripts/build-itch.mjs)는 window.DE_RELEASE로 쿼리 없이 세 밤 진입. 탐험 모드 노출 여부는 사용자 결정 전까지 숨김
-const RELEASE = window.DE_RELEASE || null;
-const NIGHTS = params.get('mode') === 'nights' || RELEASE?.mode === 'nights', NIGHTS_SLOT = 9;
 const SLOT = activeSlot(store), TEST_RUN = NIGHTS || ['lv', 'xp', 'boss', 'elite'].some(k => params.has(k)); // 테스트 주소는 성장을 저장하지 않음
 let progressDirty = false, progressSaveT = 0;
 let growth = emptyGrowth();
@@ -846,9 +856,18 @@ const _fwd = new T.Vector3();
 if (NIGHTS) {
   tod.setSpeed(0); eliteCd = Infinity; bossCountdown = Infinity; if (!path) path = 'flame'; for (const k in growth.trials) growth.trials[k] = true;
   document.body.classList.add('nights');
-  nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.raid || e.userData.assault), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
+  document.title = 'Dragon Empire · 풍향탑의 세 밤';
+  $('.brand h1').textContent = '풍향탑의 세 밤';
+  nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.nightWave), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
     nightEnemies: () => enemies.filter(e => e.userData.nightWave).length,
     playerPosition: () => player.position, clearInput, canCommand: () => playing && !paused && !over && gnd.mode === 'air',
+    evolveAtSage: nextStage => {
+      const nextLevel = nextStage === 2 ? 10 : 20;
+      if (level >= nextLevel) return;
+      level = nextLevel; xp = 0; skills.reset(); refresh(); hp = maxHp;
+      sfx('evolve'); ambStage = stage(); audio.startAmbience(ambStage);
+      banner(STAGE_NAMES()[stage() - 1] + ' 진화 해금', '다음 이륙부터 새 모습과 스킬을 사용합니다', 3);
+    },
     evolveStorm: () => {
       path = 'storm';
       for (const model of stageModels) if (model) setDragonPathVisual(model, path);
@@ -864,8 +883,8 @@ if (NIGHTS) {
       try { return damageEnemy(e, n, 0x9fe8ff); }
       finally { autoHit = false; delete e.userData.defenseSource; }
     },
-    morning: n => { level = n === 1 ? 10 : 20; xp = 0; refresh(); hp = maxHp; invuln = 2; burst(player.position, 0xffdc88, 120, 40, fxScale()); sfx('evolve'); ambStage = stage(); audio.startAmbience(ambStage);
-      banner(STAGE_NAMES()[stage() - 1] + '(으)로 진화', '밤을 버틴 숨결이 몸을 키웁니다', 3); refresh(); },
+    morning: () => { hp = maxHp; invuln = 2; refresh();
+      banner('아침이 밝았습니다', '착륙한 뒤 용술사 이란에게서 새 진화를 해금하세요', 3); },
     end: (won, why, S) => endNights(won, why, S),
     clearNightEnemies: () => { for (const e of [...enemies]) if (e.userData.nightWave) removeEnemy(e); for (const b of enemyBolts) scene.remove(b.o); enemyBolts.length = 0; },
     crown: () => { level = MAX_LEVEL; xp = 0; refresh(); ambStage = stage(); audio.startAmbience(ambStage); startCoronation(); },

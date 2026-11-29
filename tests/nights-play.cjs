@@ -19,13 +19,29 @@ const path = require('node:path');
   page.on('pageerror', e => errors.push(e.message));
   try {
     await page.route('**/game.js', async route => {
-      const src = fs.readFileSync(path.join(__dirname, '../game.js'), 'utf8');
-      const hook = `\nlet testMinTower = nights.state.towerHp;
+      const src = fs.readFileSync(path.join(__dirname, '../game.js'), 'utf8').replace('function updateFlight(dt) {', 'function updateFlight(dt) { if (hitStopT > 0 && keys.KeyW) flightStepsDuringHitStop.push(dt);');
+      const hook = `\nconst flightStepsDuringHitStop = [];
+      let testMinTower = nights.state.towerHp;
       const testUpdate = nights.update;
       nights.update = (...args) => { const result = testUpdate(...args); testMinTower = Math.min(testMinTower, nights.state.towerHp); return result; };
       window.__nightsTest = {
         state: () => ({phase:nights.state.phase, night:nights.state.night, wave:nights.state.waveI, level, over, boss:!!boss, form:gnd.mode, busy:gnd.busy, seed:nights.state.seed, tower:nights.state.towerHp, minTower:testMinTower, runTime}),
         startNight: () => nights.debug.startNight(),
+        flightStepsDuringHitStop,
+        heroSample: () => {
+          let model;
+          scene.traverse(object => { if (object.userData.fromManifest === 'polymorph_female') model = object; });
+          return {leg:model?.getObjectByName('LeftLeg')?.quaternion.toArray(), start:gnd.human.pos.toArray()};
+        },
+        stormTargets: () => {
+          for (const e of [...enemies]) if (e.userData.nightWave) removeEnemy(e);
+          for (let i = 0; i < 4; i++) {
+            const p = player.position.clone().add(new T.Vector3(i * .8, 7, -18));
+            const e = makeEnemy(p.x, p.y, p.z, 'moth');
+            e.userData.hp = 1; e.userData.nightWave = true;
+          }
+          return {position:player.position.toArray(), kills};
+        },
         clearWave: () => { for (const e of [...enemies]) if(e.userData.nightWave) killEnemy(e); nights.state.waveT = 0; },
         land: async () => { const {PAD} = await import('/ground.js'); player.position.set(PAD.x, ground(PAD.x,PAD.z)+10, PAD.z); return gnd.tryLand(); },
         morph: () => gnd.toHuman(),
@@ -38,11 +54,43 @@ const path = require('node:path');
     await page.goto(url.href);
     await page.waitForFunction(() => !!window.__nightsTest);
     await page.locator('#begin').click();
+    assert.deepEqual(await page.evaluate(() => window.__game.ground.locomotionClips), {walk:'Walk', run:'Run'});
+    const idle = await page.evaluate(() => window.__nightsTest.heroSample());
+    assert.equal(idle.leg?.length, 4);
+    for (const key of ['w', 'Shift+w']) {
+      const before = await page.evaluate(() => window.__nightsTest.heroSample());
+      if (key.includes('Shift')) await page.keyboard.down('Shift');
+      await page.keyboard.down('w');
+      try {
+        await page.waitForFunction(({leg, start}) => {
+          const sample = window.__nightsTest.heroSample();
+          return sample.leg.some((value, i) => Math.abs(value-leg[i]) > .01) && Math.hypot(sample.start[0]-start[0], sample.start[2]-start[2]) > 1;
+        }, before, {timeout:5000});
+      } finally { await page.keyboard.up('w'); await page.keyboard.up('Shift'); }
+    }
+    async function exerciseLightning() {
+      const skill = page.locator('#skills [data-slot=skill1]');
+      for (let repeat = 0; repeat < 2; repeat++) {
+        await page.waitForFunction(() => window.__game.skills.cooldowns.skill1 === 0);
+        assert.match(await skill.locator('em').innerText(), /낙뢰 표식/);
+        await skill.and(page.locator('.ready')).waitFor();
+        const before = await page.evaluate(() => window.__nightsTest.stormTargets());
+        await page.keyboard.down('w');
+        try {
+          await page.keyboard.press('q');
+          await page.waitForFunction(({position, kills}) => {
+            const g = window.__game, p = g.player.position;
+            return g.hud.kills > kills && !g.hud.paused && Math.hypot(p.x-position[0], p.y-position[1], p.z-position[2]) > 10;
+          }, before, {timeout:5000});
+        } finally { await page.keyboard.up('w'); }
+      }
+    }
     for (let night = 1; night <= 3; night++) {
       await page.waitForFunction(n => { const s = window.__nightsTest.state(); return s.phase === 'day' && s.night === n; }, night, {timeout: 30000});
       await page.evaluate(() => window.__nightsTest.startNight());
       try { await page.waitForFunction(() => window.__nightsTest.state().phase === 'night', null, {timeout: 60000}); }
       catch (error) { console.error('Night transition state:', await page.evaluate(() => window.__nightsTest.state())); throw error; }
+      if (night > 1 && process.env.TEST_WYRM !== '1') await exerciseLightning();
       const deadline = Date.now() + 90000;
       while (Date.now() < deadline) {
         const state = await page.evaluate(() => { window.__nightsTest.clearWave(); return window.__nightsTest.state(); });
@@ -63,12 +111,18 @@ const path = require('node:path');
         await dawn.getByRole('button', {name: '아침 기록 닫기'}).click();
         await dawn.waitFor({state: 'hidden'});
         if (night === 1) {
+          assert.equal((await page.evaluate(() => window.__game.hud)).stage, 1, 'dawn does not evolve the hatchling');
           await page.evaluate(() => {
             const game = window.__game;
             game.nights.state.coins = 20;
             game.ground.human.pos.copy(game.ground.positions.bench);
           });
           await page.keyboard.press('e');
+          const storm = page.locator('[data-upgrade="storm"]');
+          assert.equal(await storm.isDisabled(), true);
+          await page.locator('[data-upgrade="drake"]').click();
+          assert.equal((await page.evaluate(() => window.__game.hud)).stage, 2);
+          await storm.click();
           const lung = page.locator('[data-upgrade="breath"]');
           await lung.waitFor();
           assert.equal(await lung.isDisabled(), true);
@@ -76,10 +130,27 @@ const path = require('node:path');
           await page.locator('[data-upgrade="reach"]').click();
           await lung.click();
           assert.equal(await lung.getAttribute('data-owned'), 'true');
-          assert.equal(await page.evaluate(() => window.__game.nights.state.coins), 9);
+          assert.equal(await page.evaluate(() => window.__game.nights.state.coins), 0);
           await page.locator('#craftmenu [data-x]').click();
+        } else {
+          assert.equal((await page.evaluate(() => window.__game.hud)).stage, 2, 'dawn does not evolve the drake');
+          if (process.env.TEST_WYRM === '1') {
+            await page.evaluate(() => {
+              const game = window.__game;
+              game.nights.state.coins = 5;
+              game.ground.human.pos.copy(game.ground.positions.bench);
+            });
+            await page.keyboard.press('e');
+            await page.locator('[data-upgrade="wyrm"]').click();
+            assert.equal((await page.evaluate(() => window.__game.hud)).stage, 3);
+            await page.locator('#craftmenu [data-x]').click();
+          }
         }
       }
+    }
+    if (process.env.TEST_WYRM !== '1') {
+      const steps = await page.evaluate(() => window.__nightsTest.flightStepsDuringHitStop);
+      assert.ok(steps.length > 0 && steps.every(dt => dt > 0), 'multikill hit-stop should not suspend flight steps');
     }
     await page.waitForFunction(() => window.__nightsTest.state().phase === 'boss', null, {timeout: 30000});
     assert.equal((await page.evaluate(() => window.__nightsTest.state())).level, 30, 'emperor before boss');

@@ -7,6 +7,7 @@ const fs = require('node:fs'), path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const seed = process.env.SEED || '1', prep = 'shield', targetNight = Number(process.env.NIGHT || 1), aim = process.env.AIM || 'precise', jitter = Number(process.env.AIM_JITTER || .025), bossJitter = Number(process.env.BOSS_JITTER || .3), fireGate = Number(process.env.AIM_GATE || .06), rev=process.env.GAME_REV || null;
+const storm = process.env.BLOODLINE === 'storm';
 if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair'].includes(prep) || ![1,2,3].includes(targetNight) || !['precise','human'].includes(aim) || !Number.isFinite(jitter) || jitter<0 || jitter>1 || !Number.isFinite(bossJitter) || bossJitter<0 || bossJitter>1 || !Number.isFinite(fireGate) || fireGate<=0 || fireGate>1) throw Error('invalid SEED, PREP, NIGHT, AIM, AIM_JITTER, BOSS_JITTER or AIM_GATE');
 (async () => {
   const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--no-sandbox']});
@@ -56,6 +57,16 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       await interactAt('npc', 'sera');
       await page.locator('#craftmenu [data-sell]').click();
       await page.locator('#craftmenu [data-x]').click();
+      if (targetNight > 1 && night > 1 && !rev) {
+        await interactAt('npc', 'bench');
+        const ids = night === 2 ? ['drake'] : ['drake', 'wyrm'];
+        if (storm) ids.push('storm');
+        for (const id of ids) {
+          const evolution = page.locator(`[data-upgrade="${id}"]`);
+          if (await evolution.isEnabled()) await evolution.click();
+        }
+        await page.locator('#craftmenu [data-x]').click();
+      }
       const ground = Object.entries(state.threats).filter(([, count]) => count.knight || count.siege).map(([dir]) => 'gate_' + dir);
       const air = Object.keys(state.threats);
       const towerByDirection = {n:'tower_ne', e:'tower_se', s:'tower_sw', w:'tower_nw'};
@@ -103,7 +114,10 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       const startSoldierKills = await page.evaluate(() => window.__soldierKills);
       const startKills=await page.evaluate(() => window.__game.hud.kills), shotStart=await page.evaluate(() => ({fired:window.__shots.fired,hits:window.__shots.hits}));
       await page.evaluate(() => {window.__nightMin=window.__game.nights.state.towerHp;window.__nightMeter=setInterval(()=>{window.__nightMin=Math.min(window.__nightMin,window.__game.nights.state.towerHp)},50)});
-      await page.evaluate(async ({aim,jitter,fireGate}) => {const pilot=await import('/tests/input-pilot.js');pilot.startPilot({path:'flame',aim,jitter,fireGate});},{aim,jitter,fireGate});
+      await page.evaluate(async ({aim,jitter,fireGate,storm}) => {
+        const pilot=await import('/tests/input-pilot.js');
+        pilot.startPilot({path:storm ? 'storm' : 'flame',aim,jitter,fireGate,castFirstSkill:storm});
+      },{aim,jitter,fireGate,storm});
       await page.waitForFunction(() => {const g=window.__game;return g.hud.over || g.nights.state.phase!=='night';},null,{timeout:360000});
       const sample = await page.evaluate(async ({n, start, startKills, shotStart}) => {
         const g = window.__game, {state, army} = g.nights;
@@ -115,6 +129,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
           kills:g.hud.kills-startKills, dragonDied:g.hud.over && g.hud.hp<=0, over:g.hud.over, phase:state.phase,
           nightSeconds:+(g.hud.runTime-start).toFixed(1), level:g.hud.level, blocked:state.stats.blocked,
           rallyUsed:!!state.rallyUsed, soldiersAlive:army.alive, lossCause:state.lossCause || null,
+          path:g.hud.path, skill1Casts:pilot.report().events.filter(event => event.ev === 'skill1').length,
           fired:window.__shots.fired-shotStart.fired, hits:window.__shots.hits-shotStart.hits
         };
       }, {n, start, startKills, shotStart});

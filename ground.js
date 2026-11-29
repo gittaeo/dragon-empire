@@ -203,7 +203,7 @@ export function createGround(ctx) {
     const p = placeOnGround(s.d[0], s.d[1]); let m;
     if (NL && s.type === 'branch') {
       m = new T.Group();
-      const trunk = new T.Mesh(new T.CylinderGeometry(.14, .29, 3.8, 8), wood);
+      const trunk = new T.Mesh(new T.CylinderGeometry(.14, .29, 3.8, 8), wood.clone());
       trunk.position.y = 1.9;
       trunk.castShadow = true;
       m.add(trunk);
@@ -213,6 +213,7 @@ export function createGround(ctx) {
         leaves.castShadow = true;
         m.add(leaves);
       }
+      s.cameraMeshes = m.children.slice();
       s.stump = new T.Mesh(new T.CylinderGeometry(.25, .3, .38, 8), wood);
       s.stump.position.copy(p); s.stump.position.y += .19;
       s.stump.visible = world.collected.includes(s.id);
@@ -233,79 +234,35 @@ export function createGround(ctx) {
   // 인간형 주인공 (같은 주인공의 다른 모습: 망토 색은 혈통 색)
   human = person(0x7a2a1a, 0xeec9a5, 0x2a1a12); human.visible = false; scene.add(human); if (axe) human.add(axe);
   const ember = new T.Mesh(new T.SphereGeometry(.07, 8, 6), new T.MeshBasicMaterial({color: 0xffa23a})); ember.position.set(0, 1.25, -.29); human.add(ember);
-  // --- 승인된 여성 폴리모프 모델(Codex 제작, manifest 'polymorph_female'). 클립이 없어 뼈대를 절차적으로 움직여 걷게 함
-  let hero = null, heroAmt = 0, heroMixer = null, heroWalk = null, heroRun = null, runBlend = 0; const bones = {}, rest = {}, axis = {};
-  const BONES = ['Hips', 'Spine', 'Spine01', 'Spine02', 'neck', 'LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm'];
-  function retargetRun(clip, source, target) {
-    const tracks = [];
-    const q = new T.Quaternion();
-    for (const track of clip.tracks) {
-      const {nodeName, propertyName} = T.PropertyBinding.parseTrackName(track.name);
-      const from = T.PropertyBinding.findNode(source, nodeName);
-      const to = T.PropertyBinding.findNode(target, nodeName);
-      if (!from?.isBone || !to?.isBone || propertyName !== 'quaternion') continue;
-      const converted = track.clone();
-      const inverseRest = from.quaternion.clone().invert();
-      const correction = to.quaternion.clone().multiply(inverseRest);
-      for (let i = 0; i < converted.values.length; i += 4) {
-        q.fromArray(converted.values, i).premultiply(correction).normalize().toArray(converted.values, i);
-      }
-      tracks.push(converted);
-    }
-    // Keep target proportions and let gameplay move the character across the ground.
-    return tracks.length >= 18 ? new T.AnimationClip(clip.name, clip.duration, tracks) : null;
-  }
+  // 기본 GLB 안의 걷기·달리기 클립. 이동 자체는 게임 조작에서 처리한다.
+  let hero = null, heroAmt = 0, heroMixer = null, heroWalk = null, heroRun = null, runBlend = 0;
   async function loadHero() {
     if (!ctx.loadModel || hero) return false;
-    // 미리보기(?hero=rerig): 정면 보정 후 재리깅한 모델 + 여성 걷기 클립 (assets/pending, 사용자 승인 전 기본값 아님)
-    const PREVIEW = new URLSearchParams(location.search).get('hero') === 'rerig';
-    const m = await ctx.loadModel('polymorph_female', {height: 1.75, feet: true, file: PREVIEW ? 'pending/polymorph_female_rerig2_walk.glb' : null}); if (!m) return false;
-    if (PREVIEW && m.userData.animations?.length) {
-      heroMixer = new T.AnimationMixer(m);
-      heroWalk = heroMixer.clipAction(m.userData.animations[0]).play().setEffectiveWeight(0);
-      for (const c of human.children) c.visible = false;
-      human.add(m);
-      hero = m;
-      if (new URLSearchParams(location.search).get('run') === '1') {
-        const source = await ctx.loadModel('polymorph_female', {height: 1.75, feet: true, file: 'pending/polymorph_female_rerig2_run.glb'});
-        const clip = source?.userData.animations?.find(a => /run/i.test(a.name));
-        const run = clip && retargetRun(clip, source, m);
-        if (run) heroRun = heroMixer.clipAction(run).play().setEffectiveWeight(0);
-      }
-      return true;
+    const model = await ctx.loadModel('polymorph_female', {height: 1.75, feet: true});
+    if (!model) return false;
+    const clips = model.userData.animations || [];
+    const walk = T.AnimationClip.findByName(clips, 'Walk');
+    const run = T.AnimationClip.findByName(clips, 'Run');
+    if (walk && run) {
+      heroMixer = new T.AnimationMixer(model);
+      heroWalk = heroMixer.clipAction(walk).play().setEffectiveWeight(0);
+      heroRun = heroMixer.clipAction(run).play().setEffectiveWeight(0);
     }
-    // 이 GLB는 실제로 모델 +X를 바라봄(발끝 측정) — manifest의 '+Z' 보정만으로는 옆을 봐서 게 걸음이 됨.
-    // 진행 방향(-Z)을 보도록 -90° 더 돌린 뒤 흔들기 축(몸의 좌우)을 계산한다
-    m.rotation.order = 'XZY'; m.rotation.y = -Math.PI / 2; // XZY: 좌우 흔들림(z)·앞기울임(x)이 진행 방향 기준이 되도록
-    m.updateMatrixWorld(true);
-    m.traverse(o => { if (o.isBone && BONES.includes(o.name)) bones[o.name] = o; });
-    const qp = new T.Quaternion();
-    for (const [n, b] of Object.entries(bones)) { // 몸의 좌우축(모델 X)을 각 뼈 부모 좌표계로 바꿔 둠 → 앞뒤 흔들기 축
-      rest[n] = b.quaternion.clone(); b.parent.getWorldQuaternion(qp); axis[n] = new T.Vector3(1, 0, 0).applyQuaternion(qp.invert()).normalize();
-    }
-    for (const c of human.children) c.visible = false;
-    human.add(m); hero = m; return true;
+    for (const child of human.children) child.visible = false;
+    human.add(model);
+    hero = model;
+    return true;
   }
-  const _q = new T.Quaternion();
-  function pose(n, ang) { const b = bones[n]; if (b) b.quaternion.copy(rest[n]).premultiply(_q.setFromAxisAngle(axis[n], ang)); }
   function animateHero(t, moving, dt, run) {
     heroAmt += ((moving ? 1 : 0) - heroAmt) * Math.min(1, dt * 8);
     if (heroMixer) {
-      runBlend += ((run && heroRun ? 1 : 0) - runBlend) * Math.min(1, dt * 10);
+      runBlend += ((run ? 1 : 0) - runBlend) * Math.min(1, dt * 10);
       heroWalk.setEffectiveWeight(heroAmt * (1 - runBlend));
-      heroWalk.timeScale = run && !heroRun ? 1.6 : 1.05;
-      heroRun?.setEffectiveWeight(heroAmt * runBlend);
+      heroRun.setEffectiveWeight(heroAmt * runBlend);
       heroMixer.update(dt);
-      return;
+    } else {
+      hero.position.y = Math.abs(Math.sin(t * 2)) * .05 * heroAmt;
     }
-    // 이 GLB의 자동 리깅은 다리 뼈가 메시와 어긋나 있음(좌우 엉덩이 뼈가 앞뒤 배치, 오른무릎 이탈 — 측정) →
-    // 다리·팔 뼈를 돌리면 메시가 찢어지듯 보임. 재리깅 전까지는 뼈를 쉬는 자세로 두고 몸 전체만 걷는 느낌으로 흔든다.
-    const a = heroAmt, k = run ? 1.4 : 1;
-    for (const n of ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'Spine02', 'Hips']) pose(n, 0);
-    const step = Math.sin(t * 2), breath = Math.sin(ctx.time() * 1.6) * .012 * (1 - a);
-    hero.position.y = Math.abs(step) * .07 * k * a + breath; // 걸음마다 살짝 튀어오름
-    hero.rotation.z = Math.sin(t) * .045 * k * a; // 좌우로 체중 이동
-    hero.rotation.x = -.06 * k * a; // 앞으로 약간 기울임
   }
   function tintHuman() { const c = ctx.path() === 'storm' ? 0x2a5a8a : 0x7a2a1a; human.userData.body.material.color.set(c); for (const a of human.userData.arms) a.material.color.set(c); ember.material.color.set(ctx.path() === 'storm' ? 0x9ff0ff : 0xffa23a); }
 
@@ -450,6 +407,16 @@ export function createGround(ctx) {
 
   // --- 매 프레임
   const camV = new T.Vector3(), camT = new T.Vector3();
+  const gatherCameraRay = new T.Raycaster(), gatherCameraDirection = new T.Vector3(), gatherCameraHits = [];
+  function setTreeOcclusion(spot, occluding) {
+    if (!spot.cameraMeshes || !!spot.cameraOccluding === occluding) return;
+    spot.cameraOccluding = occluding;
+    for (const mesh of spot.cameraMeshes) {
+      mesh.material.transparent = occluding;
+      mesh.material.depthWrite = !occluding;
+      mesh.material.opacity = occluding ? .15 : 1;
+    }
+  }
   function updateHuman(dt, keys, ts) {
     const yaw = ctx.getYaw();
     const fx = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0) + ts.moveX, fz = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0) + ts.moveY;
@@ -484,12 +451,26 @@ export function createGround(ctx) {
     const target = camT.copy(hp.pos).add(v2.set(0, 1.45, 0));
     const desired = target.clone().addScaledVector(dir, -dist).addScaledVector(up, .8);
     desired.y = Math.max(desired.y, groundAt(desired.x, desired.z) + .6);
+    if (NL) {
+      gatherCameraDirection.subVectors(desired, target);
+      gatherCameraRay.far = gatherCameraDirection.length();
+      gatherCameraRay.set(target, gatherCameraDirection.normalize());
+      for (const spot of spots) {
+        if (!spot.cameraMeshes) continue;
+        gatherCameraHits.length = 0;
+        if (spot.mesh.visible && spot.mesh.position.distanceToSquared(target) < 40) {
+          gatherCameraRay.intersectObjects(spot.cameraMeshes, false, gatherCameraHits);
+        }
+        setTreeOcclusion(spot, gatherCameraHits.length > 0);
+      }
+    }
     camera.position.lerp(desired, 1 - Math.exp(-12 * dt)); camera.position.y = Math.max(camera.position.y, groundAt(camera.position.x, camera.position.z) + .5);
     camera.up.copy(up); camera.lookAt(target.addScaledVector(dir, 2));
     if (Math.abs(camera.fov - 62) > .05) { camera.fov += (62 - camera.fov) * (1 - Math.exp(-4 * dt)); camera.updateProjectionMatrix(); }
   }
 
   function update(dt, raw, keys, ts, camera) {
+    if (NL && mode !== 'human') for (const spot of spots) setTreeOcclusion(spot, false);
     beacon.material.opacity = (world.built.tower ? .05 : .14) * (mode === 'air' ? 1 : .3);
     zoneRing.material.opacity = mode === 'air' && Math.hypot(player.position.x - ZONE.x, player.position.z - ZONE.z) < ZONE.r + 150 ? .35 : 0;
     if (world.built.tower) { vaneHub.rotation.z += dt * 2.2; lanternMat.emissiveIntensity = 2 + .4 * Math.sin(ctx.time() * 3); }
