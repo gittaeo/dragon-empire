@@ -151,11 +151,18 @@ export function createGround(ctx) {
   ];
   const branchGeo = new T.CylinderGeometry(.06, .09, 1.4, 6), stoneGeo = new T.DodecahedronGeometry(.38, 0), shardGeo = new T.OctahedronGeometry(.32, 0);
   const shardMat = new T.MeshStandardMaterial({color: 0xffc85a, emissive: 0xff8a2a, emissiveIntensity: 1.4});
+  const gatherRing = NL ? new T.RingGeometry(.52, .59, 24).rotateX(-Math.PI / 2) : null;
+  const gatherGlow = NL ? new T.MeshBasicMaterial({color: 0xffce82, transparent: true, opacity: .85, depthWrite: false}) : null;
   function makeSpot(s) {
     const p = placeOnGround(s.d[0], s.d[1]); let m;
     if (s.type === 'branch') { m = new T.Group(); for (let k = 0; k < 3; k++) { const b = new T.Mesh(branchGeo, wood); b.rotation.set(Math.PI / 2, 0, k * .8); b.position.y = .1 + k * .05; m.add(b); } }
     else if (s.type === 'stone') { m = new T.Mesh(stoneGeo, mat(0x8b8780)); m.position.y = .25; const g = new T.Group(); g.add(m); m = g; }
     else { m = new T.Group(); const c = new T.Mesh(shardGeo, shardMat); c.position.y = .7; c.scale.y = 1.6; m.add(c); }
+    if (gatherRing) {
+      const ring = new T.Mesh(gatherRing, gatherGlow);
+      ring.position.y = .09;
+      m.add(ring);
+    }
     m.position.copy(p); root.add(m); s.mesh = m; s.pos = p; m.visible = !world.collected.includes(s.id); return s;
   }
   for (const sp of spots) makeSpot(sp);

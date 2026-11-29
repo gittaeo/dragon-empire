@@ -13,7 +13,7 @@ import {createAudio} from './audio.js';
 import {syncTrials, emptyGrowth, migrateGrowth, accrueRest, tickPlay, combatXp, oneTime, gateFor, holdAtGate, REWARDS, SITES, DISCOVERY_STAGE_MUL} from './growth.js';
 import {createQuests} from './quests.js';
 import {createNights, parseSeed, FINALE} from './nights.js';
-import {createGround, activeSlot, listSlots, MAX_SLOTS, ACTIVE_SLOT_KEY} from './ground.js';
+import {createGround, ZONE, activeSlot, listSlots, MAX_SLOTS, ACTIVE_SLOT_KEY} from './ground.js';
 import {createSkillSystem, skillFor, fireTrait, SLOT_UNLOCK, COMBO_WINDOW, comboLabel, ULT_PER_KILL, ULT_PER_SEC} from './skills.js';
 
 const $ = s => document.querySelector(s), canvas = $('#world');
@@ -726,8 +726,9 @@ function applySavedDragon(d) {
 }
 let quests = null, nights = null;
 if (NIGHTS) { // 매 판 새로 시작: 공터에서 인간형으로, 첫 임무는 완료 상태(작업대·풍향탑 사용 가능)
-  const hy = Math.max(terrain.heightAt(-66.5, 1410), terrain.waterLevel);
-  store.set('dragonEmpireWorld.s' + NIGHTS_SLOT, JSON.stringify({version: 2, terrain: 'seed7-v1', form: 'human', pos: {x: -112, y: 0, z: 1402}, dragonPos: {x: -66.5, y: hy + 2.2, z: 1410}, yaw: 0, bag: {branch: 0, stone: 0, shard: 0, kit: 0}, collected: [], built: {workbench: true, tower: true}, step: 8}));
+  const x = ZONE.x - 38, z = ZONE.z + 84;
+  const hy = Math.max(terrain.heightAt(x, z), terrain.waterLevel);
+  store.set('dragonEmpireWorld.s' + NIGHTS_SLOT, JSON.stringify({version: 2, terrain: 'seed7-v1', form: 'human', pos: {x, y: hy, z}, dragonPos: {x, y: hy + 2.2, z}, yaw: 0, bag: {branch: 0, stone: 0, shard: 0, kit: 0}, collected: [], built: {workbench: true, tower: true}, step: 8}));
   store.set('dragonEmpireWorld.s' + NIGHTS_SLOT + '.bak', '');
 }
 const gnd = createGround({layout: NIGHTS ? 'nights' : null, scene, terrain, player, store, banner, burst, spark, sfx, slot: NIGHTS ? NIGHTS_SLOT : SLOT, loadModel,
@@ -760,7 +761,13 @@ if (NIGHTS) {
   tod.setSpeed(0); eliteCd = Infinity; bossCountdown = Infinity; if (!path) path = 'flame'; for (const k in growth.trials) growth.trials[k] = true;
   document.body.classList.add('nights');
   nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.raid || e.userData.assault), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
-    nightEnemies: () => enemies.filter(e => e.userData.nightWave).length, hitEnemy: (e, n) => { autoHit = true; try { return damageEnemy(e, n, 0x9fe8ff); } finally { autoHit = false; } },
+    nightEnemies: () => enemies.filter(e => e.userData.nightWave).length,
+    hitEnemy: (e, n, source = 'tower') => {
+      autoHit = true;
+      e.userData.defenseSource = source;
+      try { return damageEnemy(e, n, 0x9fe8ff); }
+      finally { autoHit = false; delete e.userData.defenseSource; }
+    },
     morning: n => { level = n === 1 ? 10 : 20; xp = 0; refresh(); hp = maxHp; invuln = 2; burst(player.position, 0xffdc88, 120, 40, fxScale()); sfx('evolve'); ambStage = stage(); audio.startAmbience(ambStage);
       banner(STAGE_NAMES()[stage() - 1] + '(으)로 진화', '밤을 버틴 숨결이 몸을 키웁니다', 3); refresh(); },
     end: (won, why, S) => endNights(won, why, S),
@@ -790,9 +797,9 @@ function renderSlots() {
   el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { if (!confirm(`슬롯 ${b.dataset.new}에서 새 해츨링으로 시작할까요? 지금 용은 슬롯 ${SLOT}에 그대로 남습니다.`)) return; store.set(ACTIVE_SLOT_KEY, b.dataset.new); location.reload(); });
 }
 if (NIGHTS) { // 세 밤 시작 화면 문구 (docs/RELEASE_ITCH.md 페이지 문안 기준)
-  $('.hero .eyebrow').textContent = 'THREE NIGHTS OF THE WIND TOWER';
+  $('.hero .eyebrow').textContent = '풍향탑의 세 밤';
   $('.hero .subtitle').innerHTML = '풍향탑의 <em>세 밤</em>';
-  $('.hero .lead').textContent = '낮에는 인간의 모습으로 재료를 모아 풍향탑을 준비하고, 밤에는 용으로 하늘에 올라 등불 군단을 막아내세요. 세 번의 밤을 버티며 진화하고, 마지막에는 등불의 여왕 루세르나와 맞섭니다.';
+  $('.hero .lead').textContent = '낮에는 마을 사람들과 성문을 세우세요. 밤에는 용으로 날아올라 그들의 집을 지키세요.';
   $('.hero > small.note:last-of-type').textContent = '개발 중인 브라우저 게임 · PC 키보드·마우스 권장 · 모바일은 실험 중';
   $('#slots').hidden = true; $('#begin').innerHTML = '첫 낮 시작 <span>↗</span>'; $('#explore-link').hidden = !!RELEASE; $('#nights-btn').hidden = true;
   try { const b = JSON.parse(store.get('dragonEmpireNightsBest') || 'null'); if (b) $('#nights-best').textContent = '최고 기록 · ' + (b.won ? '세 밤 승리' : b.night + '번째 밤') + ' · 풍향탑 ' + b.tower; } catch {} }

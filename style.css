@@ -317,3 +317,57 @@ body:has(#start:not([hidden])) #tutor,body:has(#choice:not([hidden])) #tutor,bod
 #forecast em{font-style:normal;color:#ffcf6a}
 body:has(#start:not([hidden])) #forecast,body:has(#result:not([hidden])) #forecast{display:none}
 @media(max-width:520px){#forecast{bottom:auto;top:150px;font-size:11px;flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 32px)}}
+
+/* Three Nights keeps the landscape visible and puts one action on the title screen. */
+body.nights #start .hero > .subtitle,
+body.nights #start .hero > .stages,
+body.nights #start .hero > .instructions { display: none; }
+body.nights #start .title { font-size: clamp(40px, 6.4vw, 88px); letter-spacing: -.025em; }
+body.nights #start .title span { padding: 0; color: #f5e9d2; background: none; filter: none; }
+body.nights #start .lead { max-width: 34ch; color: #e5dcca; }
+body.nights #start .eyebrow { color: #dfc393; letter-spacing: .18em; text-shadow: none; }
+body.nights #start #begin { box-shadow: none; background: #e8c185; border-color: #e8c185; }
+body.nights #start #begin:focus-visible, #dawn-report button:focus-visible { outline: 2px solid #fff4da; outline-offset: 4px; }
+
+#dawn-report {
+  position: fixed;
+  z-index: 23;
+  left: 50%;
+  bottom: 146px;
+  transform: translateX(-50%);
+  width: min(410px, calc(100vw - 28px));
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 13px 15px;
+  border: 1px solid #8a7652;
+  border-radius: 5px;
+  background: #151b21f5;
+  color: #f1e5ce;
+  box-shadow: 0 8px 24px #0006;
+  pointer-events: none;
+}
+#dawn-report[hidden], body:has(#craftmenu:not([hidden])) #dawn-report { display: none; }
+#dawn-report strong { font-size: 15px; }
+#dawn-report p { margin: 5px 0 0; font-size: 12px; line-height: 1.5; }
+#dawn-report button {
+  font: inherit;
+  background: transparent;
+  color: inherit;
+  border: 1px solid #8a7652;
+  min-width: 34px;
+  min-height: 34px;
+  border-radius: 4px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+@media (max-width: 520px) { #dawn-report { bottom: 190px; } }
+@media (max-width: 520px) {
+  body.nights #ground-hud .g-help { display: none; }
+  body.nights #ground-hud .g-actions { top: auto; bottom: 56px; right: 12px; }
+  body.nights #ground-hud .g-bag { width: max-content; max-width: calc(100vw - 24px); padding: 6px 10px; }
+  body.nights #tutor { bottom: 132px; width: max-content; max-width: calc(100vw - 32px); }
+  body.nights #dawn-report { bottom: 132px; }
+  body.nights #banner { top: 31%; width: min(440px, calc(100vw - 24px)); padding: 10px 12px; }
+}
