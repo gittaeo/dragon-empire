@@ -62,10 +62,30 @@ const path = require('node:path');
         assert.match(await dawn.innerText(), /수입 금화/);
         await dawn.getByRole('button', {name: '아침 기록 닫기'}).click();
         await dawn.waitFor({state: 'hidden'});
+        if (night === 1) {
+          await page.evaluate(() => {
+            const game = window.__game;
+            game.nights.state.coins = 20;
+            game.ground.human.pos.copy(game.ground.positions.bench);
+          });
+          await page.keyboard.press('e');
+          const lung = page.locator('[data-upgrade="breath"]');
+          await lung.waitFor();
+          assert.equal(await lung.isDisabled(), true);
+          assert.match(await lung.innerText(), /넓은 숨결 필요/);
+          await page.locator('[data-upgrade="reach"]').click();
+          await lung.click();
+          assert.equal(await lung.getAttribute('data-owned'), 'true');
+          assert.equal(await page.evaluate(() => window.__game.nights.state.coins), 9);
+          await page.locator('#craftmenu [data-x]').click();
+        }
       }
     }
     await page.waitForFunction(() => window.__nightsTest.state().phase === 'boss', null, {timeout: 30000});
     assert.equal((await page.evaluate(() => window.__nightsTest.state())).level, 30, 'emperor before boss');
+    await page.evaluate(() => { const boss = window.__game.boss; boss.userData.hp = boss.userData.maxHp * .44; });
+    await page.waitForFunction(() => window.__game.nights.state.bossPhase === 2);
+    assert.equal(await page.evaluate(() => window.__game.nights.state.assault.cfg.cooldown), 12);
     await page.evaluate(() => window.__nightsTest.defeatBoss());
     await page.waitForFunction(() => window.__nightsTest.state().over, null, {timeout: 30000});
     assert.match(await page.locator('#result-title').innerText(), /지켰습니다/);

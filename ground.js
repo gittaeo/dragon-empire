@@ -143,6 +143,43 @@ export function createGround(ctx) {
   const sera = person(0x3f6b6a, 0xe6bf9a, 0x6a3a22); sera.position.copy(seraPos); root.add(sera);
   const seraLamp = new T.Mesh(new T.SphereGeometry(.12, 8, 6), new T.MeshBasicMaterial({color: 0xffc24a})); seraLamp.position.set(.42, .85, .1); sera.add(seraLamp);
 
+  function identifyNpc(npc, role) {
+    const merchant = role === 'merchant';
+    const accent = merchant ? 0xd99555 : 0x9ccff2;
+    const cloak = new T.Mesh(new T.ConeGeometry(merchant ? .48 : .58, .98, 12, 1, true), mat(merchant ? 0x764328 : 0x2a355d, {side: T.DoubleSide}));
+    cloak.position.y = .93;
+    npc.add(cloak);
+    const badge = new T.Mesh(new T.BoxGeometry(.18, .18, .07), mat(accent));
+    badge.position.set(.08, 1.3, .27);
+    badge.rotation.z = Math.PI / 4;
+    npc.add(badge);
+    if (merchant) {
+      const satchel = new T.Mesh(new T.BoxGeometry(.32, .32, .2), mat(0x59301e));
+      satchel.position.set(.36, .84, .03);
+      npc.add(satchel);
+    } else {
+      const staff = new T.Mesh(new T.CylinderGeometry(.045, .06, 1.92, 8), mat(0x604534));
+      staff.position.set(.5, 1.01, .12);
+      const crystal = new T.Mesh(new T.OctahedronGeometry(.15), new T.MeshBasicMaterial({color: accent}));
+      crystal.position.set(.5, 2.05, .12);
+      npc.add(staff, crystal);
+    }
+    const plate = document.createElement('canvas');
+    plate.width = 384; plate.height = 100;
+    const ink = plate.getContext('2d');
+    ink.fillStyle = '#13191e'; ink.fillRect(4, 7, 376, 86);
+    ink.strokeStyle = merchant ? '#d99555' : '#9ccff2'; ink.lineWidth = 4; ink.strokeRect(4, 7, 376, 86);
+    ink.font = 'bold 34px sans-serif'; ink.fillStyle = '#fff3e1';
+    ink.textAlign = 'center'; ink.textBaseline = 'middle';
+    ink.fillText(merchant ? '상인 세라' : '용술사 이란', 192, 51);
+    const texture = new T.CanvasTexture(plate);
+    texture.colorSpace = T.SRGBColorSpace;
+    const sign = new T.Sprite(new T.SpriteMaterial({map: texture, transparent: true, depthWrite: false}));
+    sign.position.y = 2.55; sign.scale.set(3.25, .85, 1);
+    npc.add(sign);
+  }
+  if (NL) identifyNpc(sera, 'merchant');
+
   // 채집물: 필요량보다 많이 배치(진행 막힘 방지). id는 저장용
   const spots = NL ? [] : [
     ...[[-20, 8], [-28, -14], [6, 22], [-14, 26], [24, 16]].map((p, i) => ({id: 'branch' + i, type: 'branch', d: p})),
@@ -554,7 +591,7 @@ export function createGround(ctx) {
     saveDragon(d) { world.dragon = d; return save(); }, slot,
     addInteract(x) { extras.push(x); return x; }, removeInteract(id) { const i = extras.findIndex(x => x.id === id); if (i >= 0) extras.splice(i, 1); },
     addGather(id, type, dx, dz) { if (spots.some(q => q.id === id)) return; spots.push(makeSpot({id, type, d: [dx, dz]})); },
-    say: (lines, done) => say(lines, done), makePerson: (c, sk, h) => { const g = person(c, sk, h); root.add(g); return g; }, placeOnGround: (dx, dz) => placeOnGround(dx, dz),
+    say: (lines, done) => say(lines, done), makePerson: (c, sk, h, role) => { const g = person(c, sk, h); if (role) identifyNpc(g, role); root.add(g); return g; }, placeOnGround: (dx, dz) => placeOnGround(dx, dz),
     get talkingNow() { return !!dialog; }, loadHero, get heroLoaded() { return !!hero; }, get locomotionClips() { return {walk: heroWalk?.getClip().name || null, run: heroRun?.getClip().name || null}; },
     update, restore, tryLand, takeoff, toHuman, toDragon, interact, objective, save,
     get mode() { return mode; }, get animating() { return !!anim; }, get dragonMul() { return dragonMul; }, get talking() { return !!dialog; }, get busy() { return !!anim || !!dialog || !!harvesting; }, get world() { return world; }, get loadedFrom() { return from; },

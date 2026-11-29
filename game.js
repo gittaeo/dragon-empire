@@ -484,7 +484,8 @@ function fireBreath(dt, firing) {
     tmp2.subVectors(e.position, camera.position);
     const t = tmp2.dot(camDir), offset = tmp2.lengthSq() - t * t;
     if (t > camDistNow * .8 && t < far && offset < lockR2) far = t;
-    if (nights?.state.upgrades.guidance && t > camDistNow && t < 320 && offset < (9 + t * .055) ** 2) {
+    const lock = nights?.state.upgrades.lock;
+    if (nights?.state.upgrades.guidance && t > camDistNow && t < (lock ? 420 : 320) && offset < (9 + t * (lock ? .078 : .055)) ** 2) {
       const score = offset / (t * t);
       if (score < guideScore) { guided = e; guideScore = score; }
     }
@@ -796,7 +797,8 @@ if (NIGHTS) {
     crown: () => { level = MAX_LEVEL; xp = 0; refresh(); ambStage = stage(); audio.startAmbience(ambStage); startCoronation(); },
     coronationActive: () => coronation >= 0,
     spawnFinaleBoss: hpMax => { if (boss) return; spawnBoss(); boss.userData.hp = boss.userData.maxHp = hpMax; refreshBoss(); },
-    bossAlive: () => !!boss});
+    bossAlive: () => !!boss,
+    bossHealthFraction: () => boss ? boss.userData.hp / boss.userData.maxHp : 1});
 }
 if (!NIGHTS) quests = createQuests({scene, terrain, player, gnd, growth: () => growth, gainXp, oneTime: (k, a) => oneTime(growth, k, a), banner, sfx, burst, makeEnemy,
   stage, level: () => level, xp: () => xp, xpToNext, scale: () => scaleNow, markProgress, hurt, hp: () => hp, maxHp: () => maxHp,

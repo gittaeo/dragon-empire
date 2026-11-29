@@ -12,6 +12,9 @@ const before=await state();await move('barracks');await page.keyboard.press('e')
 await page.evaluate(()=>{const g=window.__game;g.ground.human.pos.copy(g.ground.positions.bench)});
 await page.keyboard.press('e');
 const guidance=page.locator('#craftmenu [data-upgrade="guidance"]');
+assert.equal(await page.locator('.tree-branch').count(),3);
+assert.match(await page.locator('[data-upgrade="lock"]').innerText(),/2번째 낮 해금/);
+assert.equal(await page.locator('[data-upgrade="breath"]').isDisabled(),true);
 await guidance.click();
 assert.equal((await state()).coins,3);
 assert.equal(await guidance.isDisabled(),true);
