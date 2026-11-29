@@ -66,7 +66,11 @@ function tick(g, engageRange, standoff) {
 
   // --- 조종: 가장 가까운 적을 향해 시점 회전(우클릭 드래그) ---
   let best = null, bd = Infinity;
-  for (const e of g.enemies) { const d = Math.hypot(e.position.x - pl.x, e.position.y - pl.y, e.position.z - pl.z); if (d < bd) { bd = d; best = e; } }
+  for (const e of g.enemies) {
+    if (g.nights && e.userData.raid?.ground) continue;
+    const d = Math.hypot(e.position.x - pl.x, e.position.y - pl.y, e.position.z - pl.z);
+    if (d < bd) { bd = d; best = e; }
+  }
   if (!p.orbit) { mouse('mousedown', 2); p.orbit = true; }
   if (best) {
     if (p.aimTarget !== best) { p.aimTarget = best; p.aimSince = now; p.aimPos = null; }
