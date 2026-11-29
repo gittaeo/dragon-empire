@@ -92,6 +92,10 @@ const path = require('node:path');
     await page.locator('#restart-new').click();
     await page.waitForFunction(() => !!window.__onboardTest);
     assert.equal(new URL(page.url()).searchParams.has('seed'), false);
+    await page.locator('#begin').click(); await waitStep(1);
+    await page.keyboard.press('Escape');
+    await page.locator('#playtest-stop').click();
+    assert.match(await page.locator('#result-desc').innerText(), /1번째 낮에 중단/);
     assert.deepEqual(errors, []);
     console.log('PASS: 1→2→3→4→6→7; manual night start; one rally per night; same/new-seed retry; failure and early-stop feedback; test teleports');
   } finally { await context.close(); await browser.close(); }

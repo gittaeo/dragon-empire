@@ -345,9 +345,12 @@ function endNights(won, why, S) {
   const better = S.lossCause !== 'stopped' && (!best || (rec.won && !best.won) || (rec.won === best.won && (rec.night > best.night || (rec.night === best.night && rec.tower > best.tower))));
   if (better) store.set('dragonEmpireNightsBest', JSON.stringify(rec));
   const mm = Math.floor(rec.time / 60), ss = String(rec.time % 60).padStart(2, '0');
+  const phaseLabel = {day: '낮', dusk: '해질녘', morning: '아침', await: '아침'}[S.phase] || '밤';
+  const stageLabel = {crown: '대관식', boss: '루세르나 전투'}[S.phase] || `${rec.night}번째 ${phaseLabel}`;
+  const endLabel = S.lossCause === 'stopped' ? `${stageLabel}에 중단` : `${rec.night}번째 밤에서 멈췄습니다`;
   $('#result-label').textContent = 'THREE NIGHTS OF THE WIND TOWER';
   $('#result-title').textContent = won ? '풍향탑을 지켰습니다' : why;
-  $('#result-desc').textContent = `${won ? why : rec.night + '번째 밤에서 멈췄습니다'} · 풍향탑 ${rec.tower}/100 · ${kills}마리 처치 · ${mm}:${ss} · seed ${S.seed}${better ? ' · 최고 기록!' : best ? ' · 최고 ' + (best.won ? '승리' : best.night + '번째 밤') : ''}`;
+  $('#result-desc').textContent = `${won ? why : endLabel} · 풍향탑 ${rec.tower}/100 · ${kills}마리 처치 · ${mm}:${ss} · seed ${S.seed}${better ? ' · 최고 기록!' : best ? ' · 최고 ' + (best.won ? '승리' : best.night + '번째 밤') : ''}`;
   const st = S.stats || {};
   const hints = {
     ground: '예보에 기사가 보이는 길에 성문을 세우세요. 창병이 쓰러지면 T로 한 번 다시 집결시킬 수 있습니다.',
@@ -360,7 +363,7 @@ function endNights(won, why, S) {
   $('#result-stats').textContent = `탑 피격 ${st.raidHits ?? 0}회 · 루세르나 등불 요격 ${st.intercepted ?? 0}회`;
   const report = {...rec, seed: S.seed, lossCause: S.lossCause, stats: st};
   console.info('[세 밤 결과]', JSON.stringify(report));
-  if (playtest) showPlaytestReport(report);
+  if (playtest) showPlaytestReport(report, won ? '승리' : endLabel);
   const retryUrl = same => {
     const url = new URL(location.href);
     if (same) url.searchParams.set('seed', S.seed);
@@ -373,14 +376,13 @@ function endNights(won, why, S) {
   $('#restart-new').onclick = () => location.assign(retryUrl(false));
   $('#return').hidden = true; $('#start').hidden = true; $('#result').hidden = false;
 }
-function showPlaytestReport(report) {
+function showPlaytestReport(report, outcome) {
   const panel = $('#playtest-report');
   panel.hidden = false;
   const output = $('#playtest-export');
   const input = $('#playtest-notes');
   $('#playtest-copy').onclick = async () => {
     const score = $('#playtest-score').value;
-    const outcome = report.won ? '승리' : report.night + '번째 밤 종료';
     const reason = {ground: '지상 기사', air: '등불 나방', assault: '루세르나의 등불', dragon: '용 체력 소진', stopped: '플레이어가 중단'}[report.lossCause];
     const text = [`풍향탑의 세 밤 · 시드 ${report.seed}`, `${outcome} · 탑 HP ${report.tower} · ${report.time}초`,
       reason && '종료 원인: ' + reason, score && '즐거움: ' + score + '/5', input.value.trim()].filter(Boolean).join('\n');

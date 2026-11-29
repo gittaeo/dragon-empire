@@ -413,3 +413,4 @@ body.nights:has(#craftmenu:not([hidden])) :is(#tutor, #forecast, #banner, #groun
 }
 #playtest-report textarea { width: 100%; resize: vertical; }
 #playtest-report button { min-width: 0; margin: 8px 0; padding: 8px 12px; }
+#playtest-copy-status:not(:empty) { display: block; }
