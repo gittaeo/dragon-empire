@@ -70,6 +70,9 @@ const path = require('node:path');
     }
     async function exerciseLightning() {
       const skill = page.locator('#skills [data-slot=skill1]');
+      await page.keyboard.press('q');
+      assert.equal(await page.evaluate(() => window.__game.skills.cooldowns.skill1), 0, 'an out-of-range cast preserves cooldown');
+      assert.match(await page.locator('#banner b').innerText(), /낙뢰 사거리 밖/);
       for (let repeat = 0; repeat < 2; repeat++) {
         await page.waitForFunction(() => window.__game.skills.cooldowns.skill1 === 0);
         assert.match(await skill.locator('em').innerText(), /낙뢰 표식/);

@@ -71,6 +71,7 @@ const server = http.createServer((req, res) => {
       await frame.locator('#begin').click();
       const gameFrame = page.frames().find(f => f.url().includes('/game/index.html'));
       await gameFrame.waitForFunction(() => window.__game?.ground?.human);
+      assert.deepEqual(await gameFrame.evaluate(() => window.__game.ground.locomotionClips), {walk: 'Walk', run: 'Run'});
       await gameFrame.evaluate(() => window.__game.ground.human.pos.copy(window.__game.ground.positions.tower));
       await page.keyboard.press('e');
       await frame.locator('#craftmenu [data-night]').click();
@@ -78,7 +79,7 @@ const server = http.createServer((req, res) => {
       await page.waitForTimeout(2000);
       assert.deepEqual(failures, [], 'failed HTTP or network requests');
       assert.deepEqual(errors, [], 'uncaught browser exceptions');
-      console.log('PASS: same-origin iframe, start → first night; failed requests 0, page errors 0; test teleports to tower; no time skips');
+      console.log('PASS: same-origin iframe, Walk/Run loaded, start → first night; failed requests 0, page errors 0; test teleports to tower; no time skips');
     }
   } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(e => { console.error(e); server.close(); process.exitCode = 1; });

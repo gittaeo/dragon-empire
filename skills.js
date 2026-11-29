@@ -119,9 +119,17 @@ export function createSkillSystem(ctx) {
     const s = {...spec};
     if (s.r) s.r *= scale;
     if (s.range) s.range *= scale;
+    const P = ctx.player.position;
+    const strikeTargets = s.kind === 'strike' ? nearest(P, s.range, s.targets) : null;
+    const boss = strikeTargets ? ctx.boss() : null;
+    const strikeBoss = boss && boss.position.distanceTo(P) < s.range + 60;
+    if (strikeTargets && !strikeTargets.length && !strikeBoss) {
+      ctx.banner?.('낙뢰 사거리 밖', '공중 표적에 더 가까이 다가가세요', 1.25);
+      return false;
+    }
     if (slot === 'ult') { if (ctx.ult() < 100) return false; ctx.setUlt(0); }
     else cds[slot] = s.cd;
-    const P = ctx.player.position, aim = ctx.aimPoint(160), storm = path === 'storm';
+    const aim = ctx.aimPoint(160), storm = path === 'storm';
     ctx.banner?.(s.name, slot === 'ult' ? '궁극기' : '', 1.1);
     if (s.kind === 'meteor') {
       for (let i = 0; i < s.count; i++) {
@@ -144,11 +152,10 @@ export function createSkillSystem(ctx) {
       }});
       ctx.shake(.4);
     } else if (s.kind === 'strike') {
-      const targets = nearest(P, s.range, s.targets); const b = ctx.boss();
-      targets.forEach((e, i) => fx.push({o: null, t: -i * .05, life: .01, update() {}, end() {
+      strikeTargets.forEach((e, i) => fx.push({o: null, t: -i * .05, life: .01, update() {}, end() {
         if (!e.parent) return; const top = e.position.clone().add(_v.set(0, 90, 0)); bolt(top, e.position, 0xe6fbff, .25); pillar(e.position, s.r, 60, 0x7fe0ff, .3);
         ctx.burst(e.position, 0x9ff0ff, 25, 30, 1.5); aoe(e.position, s.r, s.k, 0x9ff0ff); }}));
-      if (b && b.position.distanceTo(P) < s.range + 60) { bolt(b.position.clone().add(_v.set(0, 120, 0)), b.position, 0xffffff, .3); ctx.damageBoss(ctx.boltDamage() * s.k * 2.5, b.position); }
+      if (strikeBoss) { bolt(boss.position.clone().add(_v.set(0, 120, 0)), boss.position, 0xffffff, .3); ctx.damageBoss(ctx.boltDamage() * s.k * 2.5, boss.position); }
       ctx.shake(stage >= 4 ? 1 : .5);
     } else if (s.kind === 'cloud') {
       const m = add(new T.Mesh(sphereGeo, addMat(0x5a6cff, .35))); m.scale.set(26, 8, 26); let tick = 0;
