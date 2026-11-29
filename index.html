@@ -97,7 +97,22 @@
     <h2 id="result-title"></h2>
     <div class="rule"><i></i></div>
     <p id="result-desc"></p>
+    <p id="result-tip" hidden></p>
+    <small id="result-stats" class="note"></small>
     <button id="restart">다시 비행하기 <span>↗</span></button>
+    <button id="restart-new" class="ghost" hidden>새 습격 시작</button>
+    <details id="playtest-report" hidden>
+      <summary>플레이 소감 남기기</summary>
+      <label for="playtest-score">즐거웠던 정도</label>
+      <select id="playtest-score">
+        <option value="">선택 안 함</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+      </select>
+      <label for="playtest-notes">가장 즐거웠던 순간과 가장 불편했던 순간</label>
+      <textarea id="playtest-notes" rows="3"></textarea>
+      <button id="playtest-copy" type="button" class="ghost">기록 복사</button>
+      <textarea id="playtest-export" aria-label="공유할 플레이 기록" rows="4" readonly hidden></textarea>
+      <small id="playtest-copy-status" role="status"></small>
+    </details>
   </div>
 </section>
 

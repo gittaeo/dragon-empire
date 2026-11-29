@@ -18,13 +18,13 @@ const path = require('node:path');
         goMerchant: () => gnd.human.pos.copy(gnd.positions.sera),
         goTower: () => gnd.human.pos.copy(gnd.positions.tower),
         goWall: () => gnd.human.pos.copy(nights.base.pads.find(p => p.type === "gate").pos),
-        lose: () => nights.debug.lose('test')
+        lose: () => nights.debug.lose('test', 'ground')
       };`;
       await route.fulfill({status: 200, contentType: 'text/javascript; charset=utf-8', body: source + hook});
     });
     const state = () => page.evaluate(() => window.__onboardTest.state());
     const waitStep = n => page.waitForFunction(n => window.__onboardTest.state().tutorial.step === n, n, {timeout: 30000});
-    await page.goto('http://127.0.0.1:4178/?mode=nights&seed=1');
+    await page.goto('http://127.0.0.1:4178/?mode=nights&seed=1&playtest=1');
     await page.waitForFunction(() => !!window.__onboardTest);
     await page.locator('#begin').click();
     await waitStep(1);
@@ -38,22 +38,55 @@ const path = require('node:path');
     await page.evaluate(() => window.__onboardTest.goMerchant());
     await page.keyboard.press('e');
     await page.locator('#craftmenu [data-sell]').click(); await waitStep(3);
-    await page.locator('#craftmenu [data-x]').click();
+    await page.keyboard.press('Escape');
+    await page.locator('#craftmenu').waitFor({state: 'hidden'});
+    assert.equal(await page.locator('#start').isVisible(), false, 'closing a shop does not pause the run');
     await page.evaluate(() => window.__onboardTest.goWall());
     await page.keyboard.press('e'); await waitStep(4);
     await page.evaluate(() => window.__onboardTest.goTower());
     await page.keyboard.press('e');
     await page.locator('#craftmenu [data-night]').click(); await waitStep(6);
     await waitStep(7);
+    const rally = page.locator('#rally-command');
+    assert.equal(await rally.isVisible(), false);
+    await page.evaluate(() => {
+      const n = window.__game.nights;
+      n.army.setSoldiers(1, 80, n.base.pad('barracks').pos);
+      n.army.hurt(n.army.soldiers[0], 80);
+    });
+    await rally.waitFor({state: 'visible'});
+    await page.keyboard.press('t');
+    assert.deepEqual(await page.evaluate(() => {
+      const n = window.__game.nights;
+      return [n.state.rallyUsed, n.army.alive, n.army.soldiers[0].hp];
+    }), [true, 1, 48]);
+    await page.evaluate(() => {
+      const n = window.__game.nights;
+      n.army.hurt(n.army.soldiers[0], 80);
+    });
+    await page.keyboard.press('t');
+    assert.equal(await page.evaluate(() => window.__game.nights.army.alive), 0, 'the signal works once per night');
+    assert.equal(await rally.isVisible(), false);
     await page.evaluate(() => window.__onboardTest.lose());
+    assert.match(await page.locator('#result-tip').innerText(), /기사.*성문.*창병.*집결/);
+    await page.locator('#playtest-report summary').click();
+    await page.locator('#playtest-score').selectOption('4');
+    await page.locator('#playtest-notes').fill('예보를 보고 성문을 지었습니다.');
+    await page.locator('#playtest-copy').click();
+    assert.match(await page.locator('#playtest-export').inputValue(), /시드 1[\s\S]*즐거움: 4\/5[\s\S]*예보를 보고 성문/);
     await page.locator('#restart').click();
     await page.waitForFunction(() => !!window.__onboardTest);
+    assert.equal(new URL(page.url()).searchParams.get('seed'), '1');
     await page.locator('#begin').click(); await waitStep(1);
     await page.evaluate(() => window.__onboardTest.goTower());
     await page.keyboard.press('e');
     await page.locator('#craftmenu [data-night]').click(); await waitStep(6);
     assert.equal((await state()).phase, 'dusk', 'player can start night without gathering');
     await waitStep(7);
+    await page.evaluate(() => window.__onboardTest.lose());
+    await page.locator('#restart-new').click();
+    await page.waitForFunction(() => !!window.__onboardTest);
+    assert.equal(new URL(page.url()).searchParams.has('seed'), false);
     assert.deepEqual(errors, []);
     console.log('PASS: 1→2→3→4→6→7; restart→1 and manual night start without gathering; test teleports');
   } finally { await context.close(); await browser.close(); }

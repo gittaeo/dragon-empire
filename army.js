@@ -82,6 +82,22 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     if (s.state === 'down') return; s.hp -= n; burst?.(s.mesh.position.clone().add(new T.Vector3(0, 1.2, 0)), 0xff6a4a, 8, 4, .3);
     if (s.hp <= 0) { s.hp = 0; s.state = 'down'; s.downT = 0; sfx?.('player_hurt', s.mesh.position); }
   }
+  function regroup() {
+    let count = 0;
+    for (const s of soldiers) {
+      if (s.state !== 'down') continue;
+      s.hp = Math.ceil(s.max * .6);
+      s.state = 'idle'; s.target = null; s.cd = 0; s.downT = 0;
+      // Regroup behind the gates so soldiers can intercept enemies that already breached them.
+      s.slot.lerp(towerPos, .5);
+      s.slot.y = groundAt(s.slot.x, s.slot.z);
+      s.mesh.position.copy(s.slot);
+      s.mesh.rotation.z = 0; s.mesh.visible = true;
+      burst?.(s.slot, 0xffda8a, 12, 4, .55);
+      count++;
+    }
+    return count;
+  }
   function moveTo(s, p, dt, speed) {
     const m = s.mesh, d = new T.Vector3(p.x - m.position.x, 0, p.z - m.position.z), L = d.length();
     if (L > .15) { m.position.addScaledVector(d.divideScalar(L), Math.min(L, speed * dt)); m.rotation.y = Math.atan2(d.x, d.z); s.walk = (s.walk || 0) + dt * 9; }
@@ -102,9 +118,16 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
       }
       if (s.target) {
         s.state = 'engage'; const L = moveTo(s, s.target.position, dt, SOLDIER.speed);
-        if (L < SOLDIER.reach + (s.target.userData.radius || 1.2) && s.cd <= 0) { s.cd = SOLDIER.rate; hitEnemy?.(s.target, SOLDIER.dmg, 'soldier'); const sp = m.userData.spear; sp.position.z = -.5; setTimeout(() => { sp.position.z = -.1; }, 120); }
+        if (L < SOLDIER.reach + (s.target.userData.radius || 1.2) && s.cd <= 0) {
+          s.cd = SOLDIER.rate;
+          const damage = SOLDIER.dmg * (s.target.userData.raid?.siege ? 1.5 : 1);
+          hitEnemy?.(s.target, damage, 'soldier');
+          const sp = m.userData.spear;
+          sp.position.z = -.5;
+          setTimeout(() => { sp.position.z = -.1; }, 120);
+        }
       } else { s.state = moveTo(s, s.slot, dt, SOLDIER.speed) > .3 ? 'return' : 'idle'; }
     }
   }
-  return {setResidents, updateFolk, setSoldiers, deploy, morning, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
+  return {setResidents, updateFolk, setSoldiers, deploy, morning, regroup, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
 }

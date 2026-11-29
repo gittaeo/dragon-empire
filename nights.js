@@ -42,8 +42,8 @@ export const FINALE = {bossHp: 65000, boltDamage: .01}; // boltDamage: 보스 �
 export const TOWER_START = 80;
 export const DAY_SEC = 60, TOWER_MAX = 100, RAID_DAMAGE = 5, SHIELD_CHARGES = 6, SHIELD_R = 34; // 목책 반경: 압축 기지(건설 자리 바깥)
 // 세 밤 적 HP 고정표 (용 진화와 분리) · 지상 사슬 기사 (§3.4, 시작값)
-export const ENEMY_HP = {moth: [20, 35, 50], knight: [60, 150, 220], rider: [60, 60, 90], siege: [450, 450, 650]};
-export const KNIGHT = {speed: 4.5, siegeSpeed: 3, hitSoldier: 12, hitGate: 12, siegeGate: 30, siegeArea: 15, rate: 1.5, siegeRate: 1.5, towerHit: 6, towerRate: 2, spawnR: 150, gateR: 36, towerR: 9, size: .5, siegeSize: .7};
+export const ENEMY_HP = {moth: [20, 35, 50], knight: [60, 100, 140], rider: [60, 60, 90], siege: [210, 210, 275]};
+export const KNIGHT = {speed: 4.5, siegeSpeed: 3, hitSoldier: 12, hitGate: 12, siegeGate: 30, siegeArea: 9, rate: 1.5, siegeRate: 2.4, towerHit: 6, towerRate: 2, spawnR: 150, gateR: 36, towerR: 9, size: .5, siegeSize: .7};
 export const GATE_R = 34;
 export const RECIPES_N = {
   repair: {name: '탑 수리', items: {branch: 1, stone: 1}, desc: '풍향탑 +25'},
@@ -101,6 +101,11 @@ export function createNights(ctx) {
   console.info(`[세 밤] seed=${runSeed} waves v${WAVES_VERSION}`);
   // 탑 HP 바
   const bar = document.createElement('div'); bar.id = 'towerbar'; bar.innerHTML = '<b>풍향탑</b><i><span></span></i><small></small>'; document.getElementById('hud').appendChild(bar);
+  const signal = document.createElement('button');
+  signal.id = 'rally-command'; signal.type = 'button'; signal.hidden = true;
+  signal.textContent = 'T · 창병 재집결 (밤마다 1회)';
+  signal.onclick = () => rally();
+  bar.appendChild(signal);
   const fort = createFortify({scene, groundAt: ctx.groundAt, towerPos, radius: SHIELD_R, segments: SHIELD_CHARGES, burst: ctx.burst, sfx: ctx.sfx});
   const base = createBase({scene, groundAt: ctx.groundAt, towerPos, DIRS, burst: ctx.burst, sfx: ctx.sfx, hitEnemy: ctx.hitEnemy});
   const army = createArmy({scene, groundAt: ctx.groundAt, towerPos, hitEnemy: ctx.hitEnemy, burst: ctx.burst, sfx: ctx.sfx});
@@ -122,6 +127,17 @@ export function createNights(ctx) {
     const gt = Object.entries(S.gates).map(([id, g]) => `${KN[id]}문 ${Math.max(0, Math.ceil(g.hp))}`).join(' · ');
     bar.querySelector('small').textContent = `${Math.ceil(Math.max(0, S.towerHp))} / ${TOWER_MAX}` + (gt ? ' · ' + gt : '') + ` · 금화 ${S.coins} · 주민 ${S.residents || 0} · 병사 ${S.phase === 'night' || S.phase === 'boss' ? army.alive + '/' : ''}${army.soldiers.length}`;
   };
+  function rally() {
+    if (S.phase !== 'night' || S.over || S.rallyUsed || ctx.canCommand?.() === false) return false;
+    const count = army.regroup();
+    if (!count) return false;
+    S.rallyUsed = true;
+    ctx.banner('창병 재집결', `창병 ${count}명이 성문 안쪽의 방어선에 복귀했습니다`, 2.6);
+    ctx.sfx?.('day_start');
+    signal.hidden = true;
+    setBar();
+    return true;
+  }
   const fc = document.createElement('div'); fc.id = 'forecast'; fc.hidden = true; document.getElementById('hud').appendChild(fc);
   const dawn = document.createElement('aside');
   dawn.id = 'dawn-report';
@@ -150,7 +166,8 @@ export function createNights(ctx) {
   const pv = new T.Vector3();
   function updateMarks() {
     const cam = ctx.camera, list = S.phase === 'night' || S.phase === 'boss' ? ctx.raiders() : [];
-        list.sort((a, b) => (b.userData.assault ? 1 : 0) - (a.userData.assault ? 1 : 0) || a.position.distanceToSquared(towerPos) - b.position.distanceToSquared(towerPos));
+    const priority = e => e.userData.assault ? 0 : e.userData.raid?.ground ? 2 : 1;
+    list.sort((a, b) => priority(a) - priority(b) || a.position.distanceToSquared(towerPos) - b.position.distanceToSquared(towerPos));
     const W = innerWidth, H = innerHeight, m = 64, mt = W > 520 ? 130 : 150; // 위 여백: 제목·탑 바·패널 아래
     pool.forEach((el, i) => {
       const e = list[i]; if (!e) { el.style.display = 'none'; return; }
@@ -158,6 +175,7 @@ export function createNights(ctx) {
       let x = (pv.x * .5 + .5) * W, y = (-pv.y * .5 + .5) * H; const on = !behind && x > m && x < W - m && y > mt && y < H - m;
       if (!on) { let dx = x - W / 2, dy = y - H / 2; if (behind) { dx = -dx; dy = -dy; } const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (H / 2 - (dy < 0 ? mt : m)) / Math.abs(dy || 1e-3)); x = W / 2 + dx * k; y = H / 2 + dy * k; el.style.transform = `translate(${x}px,${y}px) rotate(${Math.atan2(dy, dx)}rad)`; el.className = 'edge' + (e.userData.assault ? ' as' : ''); }
       else { el.style.transform = `translate(${x}px,${y}px)`; el.className = 'on' + (e.userData.assault ? ' as' : ''); }
+      el.classList.toggle('ground-raid', !!e.userData.raid?.ground);
       el.style.display = 'block';
     });
   }
@@ -223,6 +241,7 @@ export function createNights(ctx) {
     if (S.night === 1) { TU.bag0 = bagSum(); tutorStep(canCraft() ? 3 : 1); } else tutorStep(99);
   }
   function startNight() {
+    S.rallyUsed = false;
     dawn.hidden = true;
     menu.hidden = true;
     towerAtDusk = S.towerHp;
@@ -248,7 +267,7 @@ export function createNights(ctx) {
     }
     for (let i = 0; i < w.knight + w.siege; i++) {
       const lane = (i - (w.knight + w.siege - 1) / 2) * 3;
-      spawnKnight(d, i < w.siege, lane, HPN(i < w.siege ? 'siege' : 'knight'), S.night === 1 ? i * 2.7 : 0);
+      spawnKnight(d, i < w.siege, lane, HPN(i < w.siege ? 'siege' : 'knight'), i * (S.night === 1 ? 2.7 : 2.1));
     }
     const tag = w.modifier === 'rush' ? ' · 돌진!' : '';
     const parts = [w.moth && `나방 ${w.moth}`, w.knight && `기사 ${w.knight}`, w.rider && `기수 ${w.rider}`, w.siege && `공성꾼 ${w.siege}`].filter(Boolean).join(' · ');
@@ -273,7 +292,12 @@ export function createNights(ctx) {
     const u = e.userData, a = r.dir.a, dist = Math.hypot(e.position.x - towerPos.x, e.position.z - towerPos.z), gate = S.gates[r.dir.id];
     r.cd -= dt;
     // 대상: 4m 안 병사 → 성문(HP>0, 성문 앞 도착) → 탑
-    let foe = null, fd = 4; if (!r.siege || true) for (const s of army.soldiers) { if (s.state === 'down') continue; const dd = s.mesh.position.distanceTo(e.position); if (dd < fd + u.radius) { fd = dd; foe = s; } }
+    let foe = null, nearestSoldier = 4 + u.radius;
+    for (const s of army.soldiers) {
+      if (s.state === 'down') continue;
+      const distance = s.mesh.position.distanceTo(e.position);
+      if (distance < nearestSoldier) { nearestSoldier = distance; foe = s; }
+    }
     let goal = null, act = null;
     if (foe) { goal = foe.mesh.position; act = 'soldier'; }
     else if (gate && gate.hp > 0 && dist <= KNIGHT.gateR + 1.5) act = 'gate';
@@ -285,10 +309,19 @@ export function createNights(ctx) {
     e.lookAt(tgt.x, e.position.y, tgt.z); e.rotateY(Math.PI);
     e.position.y = ctx.groundAt(e.position.x, e.position.z) + u.foot + Math.abs(Math.sin(r.walk)) * .3; e.rotation.z = Math.sin(r.walk) * .07;
     if (r.cd > 0) return;
-    if (act === 'soldier') { r.cd = KNIGHT.rate; army.hurt(foe, r.siege ? KNIGHT.siegeArea : KNIGHT.hitSoldier); if (r.siege) for (const s of army.soldiers) if (s !== foe && s.state !== 'down' && s.mesh.position.distanceTo(e.position) < 4) army.hurt(s, KNIGHT.siegeArea); ctx.sfx?.('hit', e.position, .5); }
+    if (act === 'soldier') {
+      if (Math.hypot(foe.mesh.position.x - e.position.x, foe.mesh.position.z - e.position.z) > 2.2 + u.radius) return;
+      r.cd = r.siege ? KNIGHT.siegeRate : KNIGHT.rate;
+      army.hurt(foe, r.siege ? KNIGHT.siegeArea : KNIGHT.hitSoldier);
+      if (r.siege) {
+        ctx.burst(e.position, 0xf18a44, 14, 8, .6);
+        for (const s of army.soldiers) if (s !== foe && s.state !== 'down' && s.mesh.position.distanceTo(e.position) < 4) army.hurt(s, KNIGHT.siegeArea);
+      }
+      ctx.sfx?.('hit', e.position, .5);
+    }
     else if (act === 'gate') { r.cd = KNIGHT.rate; gate.hp -= r.siege ? KNIGHT.siegeGate : KNIGHT.hitGate; const gp = roadPt(a, GATE_R, 0); ctx.burst(gp.clone().add(new T.Vector3(0, 2, 0)), 0xc8a676, 14, 8, .5); ctx.sfx?.('tower_hit', gp);
-      fort.hitWall(r.dir.id, Math.ceil(Math.max(0, gate.hp) / gate.max * 6)); if (gate.hp <= 0) { gate.hp = 0; base.gateState(r.dir.id, 0); ctx.banner(`${r.dir.name} 성문이 뚫렸다!`, '기사들이 탑으로 간다 — 용이 막아라', 2); ctx.shake(.4); } setBar(); }
-    else if (act === 'tower') { r.cd = KNIGHT.towerRate; S.stats.raidHits++; S.towerHp -= S.night === 1 ? 4 : KNIGHT.towerHit; setBar(); ctx.burst(towerPos.clone().add(new T.Vector3(0, 2, 0)), 0xff6a2a, 20, 10, .6); ctx.sfx?.('tower_hit', towerPos); if (S.towerHp <= 0) lose('사슬 기사들이 풍향탑을 무너뜨렸습니다'); }
+      fort.hitWall(r.dir.id, Math.ceil(Math.max(0, gate.hp) / gate.max * 6)); if (gate.hp <= 0) { gate.hp = 0; base.gateState(r.dir.id, 0); ctx.banner(`${r.dir.name} 성문이 무너졌습니다`, '지상 기사가 풍향탑으로 향합니다', 2); ctx.shake(.4); } setBar(); }
+    else if (act === 'tower') { r.cd = KNIGHT.towerRate; S.stats.raidHits++; S.towerHp -= S.night === 1 ? 4 : KNIGHT.towerHit; setBar(); ctx.burst(towerPos.clone().add(new T.Vector3(0, 2, 0)), 0xff6a2a, 20, 10, .6); ctx.sfx?.('tower_hit', towerPos); if (S.towerHp <= 0) lose('사슬 기사들이 풍향탑을 무너뜨렸습니다', 'ground'); }
   }
   // game.js updateEnemies에서 호출: 습격자 이동·방어막·탑 피해. true면 일반 AI 건너뜀
   function raidStep(e, dt) {
@@ -298,7 +331,7 @@ export function createNights(ctx) {
       e.position.lerpVectors(a.start, towerTop(), k); e.lookAt(towerPos); e.rotateY(Math.PI);
       pathGeo.attributes.position.setXYZ(0, e.position.x, e.position.y, e.position.z); const tt = towerTop(); pathGeo.attributes.position.setXYZ(1, tt.x, tt.y, tt.z); pathGeo.attributes.position.needsUpdate = true; pathLine.visible = true;
       if (k >= 1) { const ev = assaultResolve(S.assault, a.id, 'impact'); ctx.removeEnemy(e);
-        if (ev) { S.stats.impacts++; S.towerHp -= cfg.damage; setBar(); ctx.burst(towerTop(), 0xff8a1a, 80, 30, 1.8); ctx.shake(.8); ctx.sfx?.('tower_hit', towerPos); onAssaultEvent(ev); if (S.towerHp <= 0) lose('루세르나의 등불이 풍향탑을 무너뜨렸습니다'); } }
+        if (ev) { S.stats.impacts++; S.towerHp -= cfg.damage; setBar(); ctx.burst(towerTop(), 0xff8a1a, 80, 30, 1.8); ctx.shake(.8); ctx.sfx?.('tower_hit', towerPos); onAssaultEvent(ev); if (S.towerHp <= 0) lose('루세르나의 등불이 풍향탑을 무너뜨렸습니다', 'assault'); } }
       return true;
     }
     const r = u.raid; if (!r) return false;
@@ -306,14 +339,14 @@ export function createNights(ctx) {
     const to = v.copy(towerPos).add(new T.Vector3(0, 10, 0)).sub(e.position), d = to.length(); to.divideScalar(d || 1);
     e.position.addScaledVector(to, r.speed * dt); e.position.y = Math.max(e.position.y, ctx.groundAt(e.position.x, e.position.z) + 8);
     e.lookAt(towerPos); e.rotateY(Math.PI);
-    if (d < 22) { tutorTower(false); S.stats.raidHits++; S.towerHp -= S.night === 1 ? 4 : RAID_DAMAGE; setBar(); ctx.burst(e.position, 0xff6a2a, 50, 25, 1.4); ctx.shake(.5); ctx.sfx?.('tower_hit', e.position); ctx.removeEnemy(e); S.raiders--; if (S.towerHp <= 0) lose('풍향탑이 무너졌습니다'); return true; }
+    if (d < 22) { tutorTower(false); S.stats.raidHits++; S.towerHp -= S.night === 1 ? 4 : RAID_DAMAGE; setBar(); ctx.burst(e.position, 0xff6a2a, 50, 25, 1.4); ctx.shake(.5); ctx.sfx?.('tower_hit', e.position); ctx.removeEnemy(e); S.raiders--; if (S.towerHp <= 0) lose('등불 나방이 풍향탑을 무너뜨렸습니다', 'air'); return true; }
     return true;
   }
   function startFinale() {
     S.phase = 'crown'; tod.setHour(23.5); ctx.clearNightEnemies(); ctx.crown(); // 엠페러 진화 + 기존 대관식 연출
   }
   function onKill(e) { tutorKill(); if (S.phase === 'night' && e.userData.nightWave) nightKillsBy[e.userData.defenseSource || 'dragon']++; if (e.userData.raid) { S.raiders--; S.nightKills = (S.nightKills || 0) + 1; } if (e.userData.nightWave && e.userData.dragonHit) S.dragonKills += (e.userData.kind === 'rider' || e.userData.raid?.siege) ? 2 : 1; if (e.userData.assault && S.assault) { S.stats.intercepted++; } if (e.userData.assault && S.assault) onAssaultEvent(assaultResolve(S.assault, e.userData.assault.id, 'intercepted')); }
-  function lose(why) { if (S.over) return; S.over = true; ctx.stopSfx?.('assault_warn'); setWarn(false); ctx.end(false, why, S); }
+  function lose(why, cause) { if (S.over) return; S.over = true; S.lossCause = cause; ctx.stopSfx?.('assault_warn'); setWarn(false); ctx.end(false, why, S); }
   function win() { if (S.over) return; S.over = true; ctx.stopSfx?.('assault_warn'); setWarn(false); ctx.end(true, `${NIGHTS_TOTAL}번째 밤까지 풍향탑을 지켰습니다`, S); }
 
   // 작업대·풍향탑 상호작용 (ground.js onInteract 훅)
@@ -326,6 +359,14 @@ export function createNights(ctx) {
   function promptFor(kind) { if (S.phase !== 'day') return null; if (kind === 'bench') return 'E — 용술사 이란 · 용 강화'; if (kind === 'sera') return 'E — 마을 상인 세라 · 재료 판매'; if (kind === 'tower') return `E — 풍향탑 (수리 · 밤을 맞이한다) ${Math.ceil(S.towerHp)}/${TOWER_MAX}`; return null; }
   // 제작 메뉴 (간단한 버튼 패널)
   const menu = document.createElement('div'); menu.id = 'craftmenu'; menu.hidden = true; document.body.appendChild(menu);
+  menu.tabIndex = -1;
+  menu.setAttribute('role', 'dialog');
+  function showMenu(label) {
+    menu.setAttribute('aria-label', label);
+    menu.hidden = false;
+    ctx.clearInput?.();
+    menu.focus({preventScroll: true});
+  }
   function upgradeStatus(item) {
     if (S.upgrades[item.id]) return '습득 완료';
     if (S.night < (item.night || 1)) return `${item.night}번째 낮 해금`;
@@ -372,7 +413,7 @@ export function createNights(ctx) {
         menu.querySelector('[data-x]').before(order);
       }
     }
-    menu.hidden = false;
+    showMenu(merchant ? '마을 상인 세라' : '용술사 이란');
     menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
     const sell = menu.querySelector('[data-sell]');
     if (sell) sell.onclick = () => {
@@ -402,7 +443,7 @@ export function createNights(ctx) {
     menu.innerHTML = '<b>풍향탑</b>' +
       `<button data-i="0" ${S.coins < repairPrice || S.towerHp >= TOWER_MAX ? 'disabled' : ''}>탑 수리 · 금화 ${repairPrice}<small>풍향탑 체력 +25</small></button>` +
       '<button data-night class="go"><span>밤을 맞이한다</span><small></small></button><button data-x>닫기</button>';
-    menu.hidden = false;
+    showMenu('풍향탑');
     menu.querySelector('[data-i]').onclick = () => {
       if (S.phase !== 'day' || gnd.mode !== 'human' || S.coins < repairPrice || S.towerHp >= TOWER_MAX) return;
       S.coins -= repairPrice;
@@ -485,6 +526,7 @@ export function createNights(ctx) {
 
   function update(dt) {
     if (!dawn.hidden && (dawnTime -= dt) <= 0) dawn.hidden = true;
+    signal.hidden = S.phase !== 'night' || S.over || S.rallyUsed || !army.soldiers.some(s => s.state === 'down');
     if (S.over) { marks.hidden = true; tutorOff(); return; }
     tutorUpdate(dt);
     if (S.dayCue && S.phase === 'day') { S.dayCue = false; ctx.sfx?.('day_start'); }
@@ -532,7 +574,12 @@ export function createNights(ctx) {
     if (S.phase === 'day') return `${S.night}번째 낮 · 오늘 밤 ${ds} — 금빛 원에서 짓고, 준비되면 풍향탑에서 E`;
     if (S.phase === 'dusk') return '해질녘 · 용으로 이륙';
     if (S.phase === 'night') { const n = S.plan ? S.plan.waves.length : NIGHT_PLAN(S.night).waves; return `${S.night}번째 밤 · 습격 ${Math.min(S.waveI, n)}/${n} · 남은 적 ${ctx.nightEnemies()} — 탑으로 오는 등불을 막으세요`; }
-    if (S.phase === 'morning' || S.phase === 'await') return '아침 · 금빛 기둥(공터)에 착륙해 변신';
+    if (S.phase === 'morning' || S.phase === 'await') {
+      if (gnd.mode === 'landed') return '아침 · 인간형으로 변신해 다음 밤을 준비하세요';
+      const pos = ctx.playerPosition?.();
+      const distance = pos ? Math.round(Math.hypot(pos.x - PAD.x, pos.z - PAD.z)) : null;
+      return '아침 · 금빛 착륙장' + (distance === null ? '' : ` ${distance}m`) + ' · 착륙 후 인간형으로 변신';
+    }
     if (S.phase === 'crown') return '드래곤 엠페러 대관 — 하늘이 응답한다';
     if (S.phase === 'boss') { const A = S.assault, w = A && A.state === 'telegraph' ? ` · ⚠ 탑 공격 ${Math.ceil(A.t)}초` : A && A.state === 'travel' ? ' · ⚠ 주황 등불을 요격!' : '';
       return '등불의 여왕 루세르나를 쓰러뜨리세요 · 풍향탑을 지키며' + w; }
@@ -541,5 +588,5 @@ export function createNights(ctx) {
   setBar(); startDay();
   const canLand = () => !(S.phase === 'night' || S.phase === 'dusk' || S.phase === 'crown' || S.phase === 'boss');
   const bossQuiet = () => S.phase === 'boss' && !!S.assault && S.assault.state === 'telegraph'; // 예고 중엔 새 탄막·소환 금지
-  return {update, raidStep, canLand, bossQuiet, fort, base, army, onKill, onInteract, promptFor, objective, get state() { return S; }, towerPos, debug: {startNight, win, lose, startFinale, get tutorial() { return {step: TU.step, shown: !tutorEl.hidden, text: tutorEl.textContent}; }}};
+  return {update, raidStep, canLand, bossQuiet, fort, base, army, rally, onKill, onInteract, promptFor, objective, get state() { return S; }, towerPos, debug: {startNight, win, lose, startFinale, get tutorial() { return {step: TU.step, shown: !tutorEl.hidden, text: tutorEl.textContent}; }}};
 }

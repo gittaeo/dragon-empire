@@ -65,6 +65,12 @@ function tick(g, engageRange, standoff) {
   if (p.frames % 20 === 0) p.samples.push({t: +now.toFixed(1), lv: h.level, hp: Math.round(h.hp), k: h.kills, y: Math.round(pl.y), clr: +minClear.toFixed(1), cam: +camClear.toFixed(1), n: g.enemies.length});
 
   // --- 조종: 가장 가까운 적을 향해 시점 회전(우클릭 드래그) ---
+  if (g.nights?.state.phase === 'night' && !g.nights.state.rallyUsed) {
+    const {soldiers, alive} = g.nights.army;
+    if (soldiers.length && (alive === 0 || soldiers.length - alive >= 2)) {
+      key('KeyT', true); key('KeyT', false);
+    }
+  }
   let best = null, bd = Infinity;
   for (const e of g.enemies) {
     if (g.nights && e.userData.raid?.ground) continue;

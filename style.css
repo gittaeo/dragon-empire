@@ -255,6 +255,9 @@ a.explore{color:var(--text-dim);font-size:12px;margin-left:8px}
 #towerbar i{position:relative;display:block;height:12px;border:1px solid #7fe0ff;background:rgba(0,0,0,.65);box-shadow:0 0 16px rgba(95,211,255,.3)}
 #towerbar span{display:block;height:100%;width:100%;background:linear-gradient(180deg,#bff6ff,#4aa8d8 55%,#1d5a8a);transition:width .25s}
 #towerbar small{display:block;margin-top:3px;font:700 10px var(--head);color:var(--text-dim)}
+#rally-command{margin-top:5px;padding:6px 10px;border:1px solid var(--gold);border-radius:4px;background:#1f1b17;color:var(--gold-hi);font:700 12px var(--body);cursor:pointer}
+body:has(#start:not([hidden]),#result:not([hidden])) #rally-command{display:none}
+body:has(#rally-command:not([hidden])) #tutor{top:132px}
 #towerbar.low span{background:linear-gradient(180deg,#ffb15a,#e0541b 50%,#8e1d16);animation:tbpulse .8s infinite}
 @keyframes tbpulse{50%{opacity:.55}}
 body:not(.nights) #towerbar{display:none}
@@ -395,3 +398,18 @@ body.nights:has(#craftmenu:not([hidden])) :is(#tutor, #forecast, #banner, #groun
   .dragon-tree { grid-template-columns: 1fr; }
   #craftmenu .tree-branch button { min-height: auto; }
 }
+
+#raidmarks i.on.ground-raid { border-radius: 2px; border-color: #e9d9b0; box-shadow: none; }
+#raidmarks i.edge.ground-raid { border-left-color: #e9d9b0; filter: none; border-top-width: 4px; border-bottom-width: 4px; }
+#result-tip { font: 500 14px/1.55 var(--body); color: #f5dfaf; max-width: 43ch; margin: 12px auto; }
+#result-stats:not(:empty) { margin: 8px 0 12px; color: #d9c6a0; }
+#restart-new:not([hidden]) { margin: 8px 0 0; }
+#playtest-report { margin-top: 16px; color: #e7d9bd; }
+#playtest-report summary { cursor: pointer; }
+#playtest-report label { display: block; margin: 10px 0 4px; font-size: 13px; }
+#playtest-report textarea, #playtest-report select {
+  color: #fff3e1; background: #171c23; border: 1px solid #82745c; border-radius: 4px;
+  padding: 7px; font: inherit;
+}
+#playtest-report textarea { width: 100%; resize: vertical; }
+#playtest-report button { min-width: 0; margin: 8px 0; padding: 8px 12px; }

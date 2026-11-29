@@ -25,3 +25,19 @@ test('injured soldiers stay down during night and return once next morning', () 
   assert.equal(army.soldiers.length,2); assert.equal(army.alive,2);
   assert.equal(army.soldiers[0],before[0]); assert.equal(army.soldiers[0].hp,SOLDIER.hp);
 });
+
+test('regroup recalls fallen soldiers behind the gate without healing active soldiers', () => {
+  const tower = new T.Vector3(8, 2, 4);
+  const army = createArmy({scene:new T.Scene(), groundAt:() => 2, towerPos:tower});
+  army.setSoldiers(2, 80, tower);
+  army.deploy(DIRS[0], null);
+  const [fallen, active] = army.soldiers;
+  const deployed = fallen.slot.clone();
+  army.hurt(fallen, 80);
+  army.hurt(active, 20);
+  assert.equal(army.regroup(), 1);
+  assert.equal(army.regroup(), 0);
+  assert.equal(fallen.hp, 48);
+  assert.equal(active.hp, 60);
+  assert.deepEqual(fallen.mesh.position.toArray(), deployed.lerp(tower, .5).toArray());
+});

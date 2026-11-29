@@ -242,7 +242,27 @@ const keys = {};
 function look(dx, dy, kx, ky) { yaw -= dx * kx * (Math.cos(pitch) < 0 ? -1 : 1); pitch -= dy * ky; pitch = T.MathUtils.euclideanModulo(pitch + Math.PI, 2 * Math.PI) - Math.PI; } // 상하 무제한(사용자 요청)
 const touch = createTouchControls({onLook: (dx, dy) => { if (playing && !paused) look(dx, dy, .005, .004); }, onSkill: slot => castSkill(slot)}); touch.setVisible(false);
 function clearInput() { for (const key in keys) keys[key] = false; mouseDown = false; orbiting = false; touch.reset(); }
-window.addEventListener('keydown', e => { if (!e.repeat) { if (playing && !paused && !over && groundKey(e.code)) { e.preventDefault(); return; } if (e.code === 'KeyQ') castSkill('skill1'); if (e.code === 'KeyE') castSkill('skill2'); if (e.code === 'KeyR') castSkill('ult'); } keys[e.code] = true; if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault(); if (e.code === 'Escape' && playing && $('#choice').hidden) pause(); });
+window.addEventListener('keydown', e => {
+  const villageMenu = $('#craftmenu');
+  if (playing && !paused && villageMenu && !villageMenu.hidden) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      villageMenu.querySelector('[data-x]')?.click();
+    }
+    return;
+  }
+  if (e.target?.closest?.('#result') && !$('#result').hidden) return;
+  if (!e.repeat) {
+    if (playing && !paused && !over && groundKey(e.code)) { e.preventDefault(); return; }
+    if (e.code === 'KeyT' && nights?.rally()) { e.preventDefault(); return; }
+    if (e.code === 'KeyQ') castSkill('skill1');
+    if (e.code === 'KeyE') castSkill('skill2');
+    if (e.code === 'KeyR') castSkill('ult');
+  }
+  keys[e.code] = true;
+  if (['Space', 'ArrowUp', 'ArrowDown'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Escape' && playing && $('#choice').hidden) pause();
+});
 window.addEventListener('keyup', e => keys[e.code] = false);
 window.addEventListener('blur', () => { clearInput(); if (playing && !over && $('#choice').hidden) pause(); });
 canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -311,6 +331,7 @@ document.querySelectorAll('[data-path]').forEach(b => b.onclick = () => {
 });
 function endNights(won, why, S) {
   if (over) return; over = true; playing = false; touch.setVisible(false); document.exitPointerLock?.();
+  audio.stopAmbience(); audio.stop?.('assault_warn'); clearInput();
   for (const b of bolts) scene.remove(b.o); bolts.length = 0; for (const b of enemyBolts) scene.remove(b.o); enemyBolts.length = 0;
   const rec = {won, night: S.night, tower: Math.max(0, Math.ceil(S.towerHp)), kills, time: Math.round(runTime)};
   let best = null; try { best = JSON.parse(store.get('dragonEmpireNightsBest') || 'null'); } catch {}
@@ -320,14 +341,57 @@ function endNights(won, why, S) {
   $('#result-label').textContent = 'THREE NIGHTS OF THE WIND TOWER';
   $('#result-title').textContent = won ? '풍향탑을 지켰습니다' : why;
   $('#result-desc').textContent = `${won ? why : rec.night + '번째 밤에서 멈췄습니다'} · 풍향탑 ${rec.tower}/100 · ${kills}마리 처치 · ${mm}:${ss} · seed ${S.seed}${better ? ' · 최고 기록!' : best ? ' · 최고 ' + (best.won ? '승리' : best.night + '번째 밤') : ''}`;
-  // 플레이테스트 기록용 통계 (docs/PLAYTEST_KIT.md 기록표)
-  const st = S.stats || {}; const stat = `최저 탑 ${st.minTower ?? '-'} · 목책 차단 ${st.blocked ?? 0} · 탑 피격 ${st.raidHits ?? 0} · 등불 요격 ${st.intercepted ?? 0}/명중 ${st.impacts ?? 0} · 제작 ${(st.crafted || []).join(', ') || '없음'}`;
-  let el = $('#result-stats'); if (!el) { el = document.createElement('small'); el.id = 'result-stats'; el.className = 'note'; $('#result-desc').after(el); } el.textContent = stat;
-  console.info('[세 밤 결과]', JSON.stringify({...rec, seed: S.seed, stats: st}));
-  $('#restart').innerHTML = '다시 도전 <span>↗</span>'; $('#return').hidden = true; $('#result').hidden = false;
+  const st = S.stats || {};
+  const hints = {
+    ground: '예보에 기사가 보이는 길에 성문을 세우세요. 창병이 쓰러지면 T로 한 번 다시 집결시킬 수 있습니다.',
+    air: '등불 나방은 탑으로 직진합니다. 습격 방향에 망루를 세우고, 화면 가장자리의 붉은 화살표를 따라 요격해 보세요.',
+    assault: '주황색 등불은 풍향탑으로 떨어집니다. 경고가 나오면 등불을 먼저 요격하세요.',
+    dragon: '탄막이 다가오면 옆으로 벗어나고, 거리가 벌어졌을 때 돌아서 공격해 보세요.',
+  };
+  $('#result-tip').hidden = won || !hints[S.lossCause];
+  $('#result-tip').textContent = hints[S.lossCause] || '';
+  $('#result-stats').textContent = `탑 피격 ${st.raidHits ?? 0}회 · 루세르나 등불 요격 ${st.intercepted ?? 0}회`;
+  const report = {...rec, seed: S.seed, lossCause: S.lossCause, stats: st};
+  console.info('[세 밤 결과]', JSON.stringify(report));
+  if (new URL(location.href).searchParams.get('playtest') === '1') showPlaytestReport(report);
+  const retryUrl = same => {
+    const url = new URL(location.href);
+    if (same) url.searchParams.set('seed', S.seed);
+    else url.searchParams.delete('seed');
+    return url;
+  };
+  $('#restart').textContent = '같은 습격 다시 도전';
+  $('#restart').onclick = () => location.assign(retryUrl(true));
+  $('#restart-new').hidden = false;
+  $('#restart-new').onclick = () => location.assign(retryUrl(false));
+  $('#return').hidden = true; $('#result').hidden = false;
+}
+function showPlaytestReport(report) {
+  const panel = $('#playtest-report');
+  panel.hidden = false;
+  const output = $('#playtest-export');
+  const input = $('#playtest-notes');
+  $('#playtest-copy').onclick = async () => {
+    const score = $('#playtest-score').value;
+    const outcome = report.won ? '승리' : report.night + '번째 밤 종료';
+    const reason = {ground: '지상 기사', air: '등불 나방', assault: '루세르나의 등불', dragon: '용 체력 소진'}[report.lossCause];
+    const text = [`풍향탑의 세 밤 · 시드 ${report.seed}`, `${outcome} · 탑 HP ${report.tower} · ${report.time}초`,
+      reason && '종료 원인: ' + reason, score && '즐거움: ' + score + '/5', input.value.trim()].filter(Boolean).join('\n');
+    output.value = text;
+    try {
+      await navigator.clipboard.writeText(text);
+      output.hidden = true;
+      $('#playtest-copy-status').textContent = '기록을 클립보드에 복사했습니다.';
+    } catch {
+      output.hidden = false;
+      output.focus();
+      output.select();
+      $('#playtest-copy-status').textContent = '기록을 선택했습니다. Ctrl+C로 복사하세요.';
+    }
+  };
 }
 function finish(kind) {
-  if (NIGHTS) return endNights(false, '용이 쓰러졌습니다', nights.state);
+  if (NIGHTS) { nights.state.lossCause = 'dragon'; return endNights(false, '용이 쓰러졌습니다', nights.state); }
   if (!TEST_RUN) gnd.saveDragon(progressSnapshot());
   if (over) return; over = true; playing = false; touch.setVisible(false); document.exitPointerLock?.();
   audio.stopAmbience(); skills.reset(); $('#combo').classList.remove('on');
@@ -775,6 +839,7 @@ if (NIGHTS) {
   document.body.classList.add('nights');
   nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.raid || e.userData.assault), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
     nightEnemies: () => enemies.filter(e => e.userData.nightWave).length,
+    playerPosition: () => player.position, clearInput, canCommand: () => playing && !paused && !over && gnd.mode === 'air',
     evolveStorm: () => {
       path = 'storm';
       for (const model of stageModels) if (model) setDragonPathVisual(model, path);
