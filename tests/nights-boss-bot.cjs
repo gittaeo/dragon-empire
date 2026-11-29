@@ -30,6 +30,10 @@ if (!/^\d{1,10}$/.test(seed)||Number(seed)>0xffffffff||!['boss','intercept'].inc
     window.dispatchEvent(new KeyboardEvent(d>120?'keydown':'keyup',{code:'KeyW',bubbles:true}));
    },50);
   },{strategy,aim,jitter});
+  if (!rev && strategy === 'intercept' && aim === 'precise') {
+   await page.locator('#quest').filter({hasText:'루세르나와 탑 사이로 이동'}).waitFor({timeout:30000});
+   await page.locator('#quest').filter({hasText:'주황 등불을 먼저 요격'}).waitFor({timeout:30000});
+  }
   try {await page.waitForFunction(()=>window.__game.hud.over,null,{timeout:180000});} catch(e){if(e.name!=='TimeoutError')throw e;}
   const result=await page.evaluate(()=>{clearInterval(window.__bossTimer);window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW',bubbles:true}));window.dispatchEvent(new MouseEvent('mouseup',{button:0,bubbles:true}));window.dispatchEvent(new MouseEvent('mouseup',{button:2,bubbles:true}));const g=window.__game,m=window.__bossMetrics,s=g.nights.state;return {seconds:+(g.hud.runTime-m.start).toFixed(1),finished:g.hud.over,won:g.hud.over&&document.querySelector('#result-title').textContent.includes('지켰'),resultTitle:g.hud.over?document.querySelector('#result-title').textContent:null,playerHp:g.hud.hp,bossHp:g.boss?.userData.hp??null,warnings:m.maxWarningId,intercepted:s.stats.intercepted,impacts:s.stats.impacts,startHp:m.startHp,minHp:Math.min(m.minHp,s.towerHp),endHp:s.towerHp,fireTicks:m.fireTicks,fired:window.__shots.fired,hits:window.__shots.hits};});
   if(errors.length)throw Error(JSON.stringify(errors));console.log(JSON.stringify({seed:Number(seed),rev,strategy,aim,jitter,setup:'test-only finale jump',...result}));

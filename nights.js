@@ -192,7 +192,7 @@ export function createNights(ctx) {
   function onAssaultEvent(ev) {
     if (!ev) return;
     if (ev.phase !== 'telegraph') ctx.stopSfx?.('assault_warn');
-    if (ev.phase === 'telegraph') { warnRing.position.set(towerPos.x, ctx.groundAt(towerPos.x, towerPos.z) + 1.5, towerPos.z); warnBeam.position.set(towerPos.x, warnRing.position.y + 210, towerPos.z); setWarn(true); ctx.banner('루세르나가 풍향탑을 노린다', '곧 등불이 떨어진다 — 날아오는 주황 등불을 요격하세요', 2.2); ctx.sfx?.('assault_warn'); }
+    if (ev.phase === 'telegraph') { warnRing.position.set(towerPos.x, ctx.groundAt(towerPos.x, towerPos.z) + 1.5, towerPos.z); warnBeam.position.set(towerPos.x, warnRing.position.y + 210, towerPos.z); setWarn(true); ctx.banner('루세르나가 풍향탑을 노립니다', '루세르나와 풍향탑 사이로 이동해 주황 등불을 요격하세요', 3); ctx.sfx?.('assault_warn'); }
     else if (ev.phase === 'travel') {
       const bp = ctx.bossPos?.(); if (!bp) { onAssaultEvent(assaultResolve(S.assault, ev.id, 'cancelled')); return; }
       const e = ctx.makeEnemy(bp.x, bp.y - 6, bp.z, 'moth'); e.scale.multiplyScalar(1.6);
@@ -581,8 +581,11 @@ export function createNights(ctx) {
       return '아침 · 금빛 착륙장' + (distance === null ? '' : ` ${distance}m`) + ' · 착륙 후 인간형으로 변신';
     }
     if (S.phase === 'crown') return '드래곤 엠페러 대관 — 하늘이 응답한다';
-    if (S.phase === 'boss') { const A = S.assault, w = A && A.state === 'telegraph' ? ` · ⚠ 탑 공격 ${Math.ceil(A.t)}초` : A && A.state === 'travel' ? ' · ⚠ 주황 등불을 요격!' : '';
-      return '등불의 여왕 루세르나를 쓰러뜨리세요 · 풍향탑을 지키며' + w; }
+    if (S.phase === 'boss') {
+      if (S.assault?.state === 'telegraph') return `등불 발사 ${Math.ceil(S.assault.t)}초 전 · 루세르나와 탑 사이로 이동하세요`;
+      if (S.assault?.state === 'travel') return '주황 등불을 먼저 요격하세요!';
+      return '풍향탑을 지키며 등불의 여왕 루세르나를 쓰러뜨리세요';
+    }
     return '';
   }
   setBar(); startDay();
