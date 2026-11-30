@@ -106,6 +106,12 @@ export function createBase({scene, groundAt, towerPos, DIRS, burst, sfx, hitEnem
 
   // ── 망루 사격: 공중 우선, 조준 고도 지면+45m 이하, 지상 ×0.5 ──
   const shots = [], shotGeo = new T.SphereGeometry(.35, 8, 6), shotMat = new T.MeshBasicMaterial({color: 0x9fe8ff});
+  const arrowGeo = new T.BoxGeometry(.12, .12, 2), arrowMat = new T.MeshBasicMaterial({color: 0xf7d18a});
+  function launchArrow(from, target, dmg) {
+    const o = new T.Mesh(arrowGeo, arrowMat);
+    o.position.copy(from); o.lookAt(target.position); scene.add(o);
+    shots.push({o, target, dmg, speed: 190, source: 'archer'});
+  }
   function fire(p, target, dmg) {
     const from = p.pos.clone().add(new T.Vector3(0, p.model.userData.muzzle, 0)), o = new T.Mesh(shotGeo, shotMat); o.position.copy(from); scene.add(o);
     shots.push({o, target, dmg, speed: 150}); burst?.(from, 0x9fe8ff, 5, 6, .3);
@@ -127,7 +133,8 @@ export function createBase({scene, groundAt, towerPos, DIRS, burst, sfx, hitEnem
     for (let i = shots.length - 1; i >= 0; i--) {
       const s = shots[i], tg = s.target; if (!tg.parent) { scene.remove(s.o); shots.splice(i, 1); continue; }
       const to = tg.position.clone().add(new T.Vector3(0, tg.userData.raid?.ground ? 1.5 : 0, 0)).sub(s.o.position), d = to.length(), step = s.speed * dt;
-      if (d <= step + 1.5) { hitEnemy?.(tg, s.dmg, 'tower'); scene.remove(s.o); shots.splice(i, 1); continue; }
+      if (d <= step + 1.5) { hitEnemy?.(tg, s.dmg, s.source || 'tower'); scene.remove(s.o); shots.splice(i, 1); continue; }
+      if (s.source === 'archer') s.o.lookAt(tg.position);
       s.o.position.addScaledVector(to.divideScalar(d), step);
     }
   }
@@ -144,5 +151,5 @@ export function createBase({scene, groundAt, towerPos, DIRS, burst, sfx, hitEnem
     for (const p of pads) { p.ring.visible = day && (!p.level || !!next(p)); p.ring.material.opacity = p.level ? pulse * .5 : pulse; }
     updateTowers(dt, raiders, active);
   }
-  return {pads, build, info, next, update, clearShots, gateState, residents, barracks, homes, pad: id => pads.find(p => p.id === id)};
+  return {pads, build, info, next, update, launchArrow, clearShots, gateState, residents, barracks, homes, pad: id => pads.find(p => p.id === id)};
 }

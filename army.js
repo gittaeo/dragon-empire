@@ -8,7 +8,7 @@ const GATE_POST_RADIUS = 33;
 const GATE_REACH = 7;
 export const primaryGuardCount = (count, secondary) => secondary ? Math.ceil(count / 2) : count;
 
-export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
+export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, burst, sfx}) {
   const skin = new T.MeshStandardMaterial({color: 0xe6bf9a, roughness: .8});
   const tunic = new T.MeshStandardMaterial({color: 0x2f5a8a, roughness: .8}), steel = new T.MeshStandardMaterial({color: 0xb8bcc4, metalness: .6, roughness: .35});
   const wood = new T.MeshStandardMaterial({color: 0x6a4424, roughness: .9}), helm = new T.MeshStandardMaterial({color: 0x8a8f98, metalness: .5, roughness: .4});
@@ -57,6 +57,52 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
 
   // ── 병사 ──
   const soldiers = [];
+  const archers = [];
+  const bowGeometry = new T.TorusGeometry(.46, .045, 5, 14, Math.PI), bowMaterial = new T.MeshStandardMaterial({color:0xd6a46b});
+  function setArchers(count, post) {
+    while (archers.length > count) scene.remove(archers.pop().mesh);
+    for (let i = archers.length; i < count; i++) {
+      const mesh = personMesh(false, 0xa46b31);
+      const bow = new T.Mesh(bowGeometry, bowMaterial);
+      bow.position.set(.34, 1.24, .27); bow.rotation.z = -Math.PI / 2;
+      mesh.add(bow);
+      const position = post.clone().add(new T.Vector3(1.5 + i * 1.35, 0, -2));
+      position.y = groundAt(position.x, position.z);
+      mesh.position.copy(position); scene.add(mesh);
+      archers.push({mesh, rest:position, post:position, cd:0});
+    }
+  }
+  function deployArchers(directions) {
+    archers.forEach((archer, i) => {
+      const direction = directions[i % directions.length];
+      const offset = i >= directions.length ? 2.4 : 0;
+      const post = dirPos(direction.a, 24);
+      post.x += Math.cos(direction.a) * offset;
+      post.z += Math.sin(direction.a) * offset;
+      post.y = groundAt(post.x, post.z);
+      archer.post = post;
+      archer.cd = .3 + i * .25;
+    });
+  }
+  function updateArchers(dt, air, active) {
+    for (const archer of archers) {
+      moveTo(archer, archer.post, dt, 5.5);
+      if (!active || (archer.cd -= dt) > 0) continue;
+      const {mesh} = archer;
+      let target = null, best = Infinity;
+      for (const enemy of air) {
+        if (!enemy.parent) continue;
+        const distance = mesh.position.distanceTo(enemy.position);
+        if (distance > 105) continue;
+        const score = distance + (enemy.userData.assault ? -200 : enemy.userData.kind === 'rider' ? 50 : 0);
+        if (score < best) { target = enemy; best = score; }
+      }
+      if (!target) continue;
+      mesh.rotation.y = Math.atan2(target.position.x - mesh.position.x, target.position.z - mesh.position.z);
+      archer.cd = 1.6;
+      launchArrow?.(mesh.position.clone().add(new T.Vector3(0, 1.4, 0)), target, target.userData.assault ? 36 : 13);
+    }
+  }
   let rally = null; // 막사 위치(낮 대기)
   const dirPos = (a, r) => { const x = towerPos.x + Math.sin(a) * r, z = towerPos.z - Math.cos(a) * r; return new T.Vector3(x, groundAt(x, z), z); };
   function setSoldiers(n, maxHp, barracksPos) {
@@ -81,6 +127,7 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
   const isCovered = (s, gates) => !!(s.gatePost && !s.regrouped && !s.relievingTower && gates[s.dir.id]?.hp > 0);
   // 아침: 전원 복귀(부상 회복) → 막사 앞
   function morning() {
+    for (const archer of archers) archer.post = archer.rest;
     soldiers.forEach((s, i) => { s.hp = s.max; s.state = 'idle'; s.target = null; s.regrouped = false; s.relievingTower = false; s.mesh.visible = true; s.mesh.rotation.z = 0;
       const p = (rally || towerPos).clone().add(new T.Vector3((i % 3 - 1) * 1.3, 0, 2 + Math.floor(i / 3) * 1.3)); s.slot = p; s.mesh.position.set(p.x, groundAt(p.x, p.z), p.z); s.mesh.traverse(o => { if (o.material?.transparent) o.material.opacity = 1; }); });
   }
@@ -164,5 +211,5 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
       } else { s.state = moveTo(s, s.slot, dt, SOLDIER.speed) > .3 ? 'return' : 'idle'; }
     }
   }
-  return {setResidents, updateFolk, setSoldiers, deploy, isCovered, morning, regroup, fallBack, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
+  return {setResidents, updateFolk, setSoldiers, setArchers, deployArchers, updateArchers, deploy, isCovered, morning, regroup, fallBack, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
 }

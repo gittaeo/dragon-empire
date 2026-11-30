@@ -258,6 +258,7 @@ window.addEventListener('keydown', e => {
   if (!e.repeat) {
     if (playing && !paused && !over && groundKey(e.code)) { e.preventDefault(); return; }
     if (e.code === 'KeyT' && nights?.rally()) { e.preventDefault(); return; }
+    if (e.code === 'KeyX' && nights?.state.phase === 'night') { nights.windStrike(); e.preventDefault(); return; }
     if (e.code === 'KeyQ') castSkill('skill1');
     if (e.code === 'KeyE') castSkill('skill2');
     if (e.code === 'KeyR') castSkill('ult');
@@ -565,7 +566,6 @@ function fireBreath(dt, firing) {
   const s = scaleNow, k = fxScale(), camDir = camera.getWorldDirection(tmp), lockR2 = (7 * (.6 + .4 * s)) ** 2;
   let far = 600, guided = null, guideScore = Infinity;
   for (const e of enemies) {
-    if (nights && e.userData.raid?.ground) continue;
     tmp2.subVectors(e.position, camera.position);
     const t = tmp2.dot(camDir), offset = tmp2.lengthSq() - t * t;
     if (t > camDistNow * .8 && t < far && offset < lockR2) far = t;
@@ -590,9 +590,9 @@ function fireBreath(dt, firing) {
 
 // 적 피해 공통 처리. 처치되면 true
 let autoHit = false; // 세 밤: 망루·병사 피해 표시(용 기여 처치 판정용)
-function damageEnemy(e, dmg, color, quiet = false) {
+function damageEnemy(e, dmg, color, quiet = false, groundStrike = false) {
   if (!e.parent) return false;
-  if (nights && e.userData.raid?.ground && !autoHit) return false;
+  if (nights && e.userData.raid?.ground && !autoHit && !groundStrike) return false;
   if (!autoHit) e.userData.dragonHit = true;
   e.userData.hp -= dmg;
   if (!quiet) { burst(e.position, color || 0xffa54c, 10, 20, Math.min(fxScale(), 1.5)); sfx('hit', e.position, .6); }
@@ -625,10 +625,12 @@ function updateBolts(dt) {
     if (Math.random() < .7) { _pv.copy(b.v).multiplyScalar(-.08).add(tmp2.set((Math.random() - .5) * 7, (Math.random() - .5) * 7, (Math.random() - .5) * 7)); spark(b.o.position, path === 'storm' ? 0x77dfff : 0xff8a2a, _pv, (2 + Math.random() * 3) * fxScale(), .3 + Math.random() * .25); }
     let hit = null;
     if (quests?.boltHit(b.prev, b.o.position, b.r, segDistSq)) { burst(b.o.position, 0xffd27a, 30, 25, 1.2); b.life = 0; }
-    for (const e of enemies) { if (b.hitSet?.has(e) || (nights && e.userData.raid?.ground)) continue; const rr = b.r + 2 * ((e.userData.grow || 1) - 1); if (segDistSq(e.position, b.prev, b.o.position) < rr * rr) { hit = e; break; } }
+    for (const e of enemies) { if (b.hitSet?.has(e)) continue; const rr = b.r + 2 * ((e.userData.grow || 1) - 1); if (segDistSq(e.position, b.prev, b.o.position) < rr * rr) { hit = e; break; } }
     if (!hit && boss) { const rr = b.r + boss.userData.radius; if (segDistSq(boss.position, b.prev, b.o.position) < rr * rr) { damageBoss(b.dmg, b.o.position); skills.onBoltHit(path, stage(), null, b.o.position, b.dmg); b.life = 0; } }
     if (hit) {
-      const at = b.o.position.clone(); damageEnemy(hit, b.dmg, path === 'storm' ? 0x7de6ff : 0xffa54c);
+      const at = b.o.position.clone();
+      const armored = !!hit.userData.raid?.ground;
+      damageEnemy(hit, armored ? b.dmg * .5 : b.dmg, path === 'storm' ? 0x7de6ff : 0xffa54c, false, armored);
       skills.onBoltHit(path, stage(), hit.parent ? hit : null, at, b.dmg);
       // 화염 3단계: 관통(남은 관통 수만큼 계속 날아감)
       if (b.pierce > 0) { b.pierce--; (b.hitSet ||= new Set()).add(hit); } else b.life = 0;
@@ -861,6 +863,8 @@ if (NIGHTS) {
   nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.nightWave), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
     nightEnemies: () => enemies.filter(e => e.userData.nightWave).length,
     playerPosition: () => player.position, clearInput, canCommand: () => playing && !paused && !over && gnd.mode === 'air',
+    groundStrike: (enemy, damage) => damageEnemy(enemy, damage, 0x8debec, false, true),
+    pulse: (at, radius, color, duration) => skills.ring(at, radius, color, duration),
     evolveAtSage: nextStage => {
       const nextLevel = nextStage === 2 ? 10 : 20;
       if (level >= nextLevel) return;
