@@ -4,6 +4,9 @@
 import * as T from './vendor/three.module.js';
 
 export const SOLDIER = {hp: 80, hpLv2: 110, dmg: 8, rate: .8, reach: 2.5, leash: 8, speed: 5.5, slotR: 38, spacing: 2.5};
+const GATE_POST_RADIUS = 33;
+const GATE_REACH = 7;
+export const primaryGuardCount = (count, secondary) => secondary ? Math.ceil(count / 2) : count;
 
 export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
   const skin = new T.MeshStandardMaterial({color: 0xe6bf9a, roughness: .8});
@@ -66,13 +69,16 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     }
     for (const s of soldiers) { s.max = maxHp; }
   }
-  // 해질녘 배치: 병사 ≤3 → 지상 적 많은 방향 전원, ≥4 → ⌈n/2⌉ / ⌊n/2⌋
-  function deploy(dirA, dirB) {
-    const n = soldiers.length, nA = n <= 3 || !dirB ? n : Math.ceil(n / 2);
+  // 양쪽에 기사가 오면 두 명부터 양쪽을 지킨다.
+  function deploy(dirA, dirB, gates = {}) {
+    const n = soldiers.length, nA = primaryGuardCount(n, dirB);
     soldiers.forEach((s, i) => { const dir = i < nA ? dirA : dirB, k = i < nA ? i : i - nA, cnt = i < nA ? nA : n - nA;
-      const off = (k - (cnt - 1) / 2) * SOLDIER.spacing, base = dirPos(dir.a, SOLDIER.slotR), side = new T.Vector3(Math.cos(dir.a), 0, Math.sin(dir.a));
-      s.slot = base.clone().addScaledVector(side, off); s.slot.y = groundAt(s.slot.x, s.slot.z); s.dir = dir; s.regrouped = false; s.state = s.hp > 0 ? 'return' : 'down'; });
+      s.gatePost = gates[dir.id]?.hp > 0;
+      const off = (k - (cnt - 1) / 2) * SOLDIER.spacing;
+      const base = dirPos(dir.a, s.gatePost ? GATE_POST_RADIUS : SOLDIER.slotR), side = new T.Vector3(Math.cos(dir.a), 0, Math.sin(dir.a));
+      s.slot = base.clone().addScaledVector(side, off); s.slot.y = groundAt(s.slot.x, s.slot.z); s.dir = dir; s.regrouped = false; s.target = null; s.state = s.hp > 0 ? 'return' : 'down'; });
   }
+  const isCovered = (s, gates) => !!(s.gatePost && !s.regrouped && gates[s.dir.id]?.hp > 0);
   // 아침: 전원 복귀(부상 회복) → 막사 앞
   function morning() {
     soldiers.forEach((s, i) => { s.hp = s.max; s.state = 'idle'; s.target = null; s.regrouped = false; s.mesh.visible = true; s.mesh.rotation.z = 0;
@@ -87,16 +93,30 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     for (const s of soldiers) {
       if (s.state !== 'down') continue;
       s.hp = Math.ceil(s.max * .6);
-      s.state = 'idle'; s.target = null; s.cd = 0; s.downT = 0; s.regrouped = true;
-      // Regroup behind the gates so soldiers can intercept enemies that already breached them.
-      s.slot.lerp(towerPos, .5);
-      s.slot.y = groundAt(s.slot.x, s.slot.z);
+      s.state = 'idle'; s.cd = 0; s.downT = 0;
+      assignInnerPost(s);
       s.mesh.position.copy(s.slot);
       s.mesh.rotation.z = 0; s.mesh.visible = true;
       burst?.(s.slot, 0xffda8a, 12, 4, .55);
       count++;
     }
     return count;
+  }
+  function assignInnerPost(s) {
+    if (!s.regrouped) s.slot.lerp(towerPos, .5);
+    s.slot.y = groundAt(s.slot.x, s.slot.z);
+    s.regrouped = true;
+    s.target = null;
+  }
+  function fallBack() {
+    let moved = 0;
+    for (const s of soldiers) {
+      if (s.state === 'down' || s.regrouped) continue;
+      assignInnerPost(s);
+      s.state = 'return';
+      moved++;
+    }
+    return moved;
   }
   function moveTo(s, p, dt, speed) {
     const m = s.mesh, d = new T.Vector3(p.x - m.position.x, 0, p.z - m.position.z), L = d.length();
@@ -105,31 +125,36 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     const sw = L > .15 ? Math.sin(s.walk) * .6 : 0; m.userData.legs[0].rotation.x = sw; m.userData.legs[1].rotation.x = -sw;
     return L;
   }
-  function update(dt, {ground = [], night = false} = {}) {
+  function update(dt, {ground = [], night = false, gates = {}} = {}) {
     for (const s of soldiers) {
       const m = s.mesh; m.userData.bar.visible = night && s.state !== 'down'; m.userData.bar.scale.x = Math.max(.01, s.hp / s.max);
       if (s.state === 'down') { s.downT += dt; m.rotation.z = Math.min(1.4, s.downT * 3); if (s.downT > 1.2) m.visible = false; continue; }
       s.cd -= dt;
+      m.userData.spear.position.z = s.cd > SOLDIER.rate - .12 ? -.5 : -.1;
       if (!night) { moveTo(s, s.slot, dt, 3); continue; }
       // 복귀한 병사는 어느 성문에서 왔든 풍향탑 안쪽의 침입자를 맡는다.
       const anchor = s.regrouped ? towerPos : s.slot;
       const leash = s.regrouped ? SOLDIER.slotR * .55 : SOLDIER.leash;
+      const covered = isCovered(s, gates);
       if (!s.target || !s.target.parent || Math.hypot(s.target.position.x - anchor.x, s.target.position.z - anchor.z) > leash + 2) {
         s.target = null; let bd = leash;
         for (const e of ground) { const d = Math.hypot(e.position.x - anchor.x, e.position.z - anchor.z); if (d < bd && e.parent) { bd = d; s.target = e; } }
       }
       if (s.target) {
-        s.state = 'engage'; const L = moveTo(s, s.target.position, dt, SOLDIER.speed);
-        if (L < SOLDIER.reach + (s.target.userData.radius || 1.2) && s.cd <= 0) {
+        s.state = 'engage';
+        if (covered) {
+          moveTo(s, s.slot, dt, SOLDIER.speed);
+          m.rotation.y = Math.atan2(s.target.position.x - m.position.x, s.target.position.z - m.position.z);
+        } else moveTo(s, s.target.position, dt, SOLDIER.speed);
+        const range = covered ? GATE_REACH : SOLDIER.reach;
+        const distance = Math.hypot(s.target.position.x - m.position.x, s.target.position.z - m.position.z);
+        if (distance < range + (s.target.userData.radius || 1.2) && s.cd <= 0) {
           s.cd = SOLDIER.rate;
           const damage = SOLDIER.dmg * (s.target.userData.raid?.siege ? 1.5 : 1);
           hitEnemy?.(s.target, damage, 'soldier');
-          const sp = m.userData.spear;
-          sp.position.z = -.5;
-          setTimeout(() => { sp.position.z = -.1; }, 120);
         }
       } else { s.state = moveTo(s, s.slot, dt, SOLDIER.speed) > .3 ? 'return' : 'idle'; }
     }
   }
-  return {setResidents, updateFolk, setSoldiers, deploy, morning, regroup, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
+  return {setResidents, updateFolk, setSoldiers, deploy, isCovered, morning, regroup, fallBack, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
 }

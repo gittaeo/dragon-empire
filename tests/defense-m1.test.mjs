@@ -47,3 +47,34 @@ test('regroup recalls fallen soldiers behind the gate without healing active sol
   assert.equal(fallen.target, foe, 'a recalled north guard defends the tower from a southern breach');
   assert.equal(active.target, null, 'a healthy guard still covers the original gate');
 });
+
+test('two guards cover both assault routes and a guard holds position until the gate breaks', () => {
+  const scene = new T.Scene(), tower = new T.Vector3();
+  let spearHits = 0;
+  const army = createArmy({scene, groundAt:() => 0, towerPos:tower, hitEnemy:() => spearHits++});
+  const gates = {n:{hp:300}, e:{hp:300}};
+  army.setSoldiers(2, SOLDIER.hp, tower);
+  army.deploy(DIRS[0], DIRS[1], gates);
+  const [north, east] = army.soldiers;
+  assert.deepEqual([north.dir.id, east.dir.id], ['n', 'e']);
+  assert.equal(army.isCovered(north, gates), true);
+  north.mesh.position.copy(north.slot);
+  const knight = new T.Object3D();
+  knight.position.set(0, 0, -38);
+  scene.add(knight);
+  army.update(.2, {ground:[knight], night:true, gates});
+  assert.equal(spearHits, 1);
+  assert.ok(north.mesh.position.equals(north.slot));
+  gates.n.hp = 0;
+  assert.equal(army.isCovered(north, gates), false);
+  army.update(.2, {ground:[knight], night:true, gates});
+  assert.ok(north.mesh.position.z < north.slot.z);
+  army.hurt(east, 20);
+  const eastPosition = east.mesh.position.clone();
+  assert.equal(army.fallBack(), 2);
+  assert.equal(east.hp, 60, 'a living guard receives orders without healing');
+  assert.ok(east.mesh.position.equals(eastPosition), 'the living guard marches to the new post');
+  assert.equal(army.isCovered(east, gates), false);
+  assert.equal(east.regrouped, true);
+  assert.equal(army.fallBack(), 0);
+});

@@ -6,7 +6,7 @@ import * as T from './vendor/three.module.js';
 import {PAD, ZONE} from './ground.js';
 import {createFortify} from './fortify.js';
 import {createBase, BUILD, costText} from './base.js';
-import {createArmy} from './army.js';
+import {createArmy, primaryGuardCount} from './army.js';
 
 export const NIGHTS_TOTAL = 3;
 export const BUILD_COINS = {house: [4, 6], barracks: [6, 8], gate: [5, 8], tower: [6, 8]};
@@ -130,12 +130,15 @@ export function createNights(ctx) {
     const gt = Object.entries(S.gates).map(([id, g]) => `${KN[id]}문 ${Math.max(0, Math.ceil(g.hp))}`).join(' · ');
     bar.querySelector('small').textContent = `${Math.ceil(Math.max(0, S.towerHp))} / ${TOWER_MAX}` + (gt ? ' · ' + gt : '') + ` · 금화 ${S.coins} · 주민 ${S.residents || 0} · 병사 ${S.phase === 'night' || S.phase === 'boss' ? army.alive + '/' : ''}${army.soldiers.length}`;
   };
+  const hasBreach = () => Object.values(S.gates).some(gate => gate.hp <= 0);
   function rally() {
     if (S.phase !== 'night' || S.over || S.rallyUsed || ctx.canCommand?.() === false) return false;
     const count = army.regroup();
-    if (!count) return false;
+    const moved = hasBreach() ? army.fallBack() : 0;
+    if (!count && !moved) return false;
     S.rallyUsed = true;
-    ctx.banner('창병 재집결', `창병 ${count}명이 성문 안쪽의 방어선에 복귀했습니다`, 2.6);
+    const orders = [count && `창병 ${count}명 복귀`, moved && `생존 창병 ${moved}명 풍향탑으로 후퇴`].filter(Boolean);
+    ctx.banner('창병 재집결', orders.join(' · '), 2.6);
     ctx.sfx?.('day_start');
     signal.hidden = true;
     setBar();
@@ -251,9 +254,15 @@ export function createNights(ctx) {
     nightKillsBy.dragon = nightKillsBy.soldier = nightKillsBy.tower = 0;
     S.phase = 'dusk'; S.t = 2.2; tod.setHour(19); ctx.banner(`${S.night}번째 밤`, `${S.dirs.map(d => d.name).join('·')}에서 등불 군단이 온다`, 2.4); ctx.sfx?.('dusk');
     if (S.night === 1) tutorStep(6);
-    { const t = forecastTotals(S.plan), ds = S.dirs.slice().sort((a, b) => ((t[b.id]?.knight || 0) + (t[b.id]?.siege || 0)) - ((t[a.id]?.knight || 0) + (t[a.id]?.siege || 0))); army.deploy(ds[0], (t[ds[1].id]?.knight || 0) + (t[ds[1].id]?.siege || 0) > 0 ? ds[1] : null); } /* 지상 적 없는 방향엔 병사를 보내지 않음 */
+    const [primary, secondary] = groundFronts();
+    army.deploy(primary || S.dirs[0], secondary, S.gates);
     fc.hidden = true;
     S.retry = 0; // 실제 변신·이륙은 update의 dusk 단계에서 게임 시간으로 재시도
+  }
+  function groundFronts() {
+    const totals = forecastTotals(S.plan);
+    const threat = dir => (totals[dir.id]?.knight || 0) + 2 * (totals[dir.id]?.siege || 0);
+    return S.dirs.filter(dir => threat(dir) > 0).sort((a, b) => threat(b) - threat(a));
   }
   function beginWaves() { if (S.night === 1) tutorStep(7); S.phase = 'night'; tod.setHour(22); S.waveI = 0; S.waveT = 1.5; S.raiders = 0; S.plan = S.plan || buildWaves({night: S.night, runSeed, dirs: S.dirs}); S.spawnRng = rngFor(runSeed, S.night, 'spawn'); ctx.onPhase?.('night'); }
   function spawnWave() {
@@ -299,7 +308,7 @@ export function createNights(ctx) {
     // 대상: 4m 안 병사 → 성문(HP>0, 성문 앞 도착) → 탑
     let foe = null, nearestSoldier = 4 + u.radius;
     for (const s of army.soldiers) {
-      if (s.state === 'down') continue;
+      if (s.state === 'down' || army.isCovered(s, S.gates)) continue;
       const distance = s.mesh.position.distanceTo(e.position);
       if (distance < nearestSoldier) { nearestSoldier = distance; foe = s; }
     }
@@ -320,7 +329,7 @@ export function createNights(ctx) {
       army.hurt(foe, r.siege ? KNIGHT.siegeArea : KNIGHT.hitSoldier);
       if (r.siege) {
         ctx.burst(e.position, 0xf18a44, 14, 8, .6);
-        for (const s of army.soldiers) if (s !== foe && s.state !== 'down' && s.mesh.position.distanceTo(e.position) < 4) army.hurt(s, KNIGHT.siegeArea);
+        for (const s of army.soldiers) if (s !== foe && s.state !== 'down' && !army.isCovered(s, S.gates) && s.mesh.position.distanceTo(e.position) < 4) army.hurt(s, KNIGHT.siegeArea);
       }
       ctx.sfx?.('hit', e.position, .5);
     }
@@ -464,8 +473,8 @@ export function createNights(ctx) {
     };
     menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
     const launch = menu.querySelector('[data-night]');
-    const groundThreats = Object.entries(forecastTotals(S.plan)).filter(([, count]) => count.knight + count.siege > 0);
-    const exposed = groundThreats.filter(([id]) => !(S.gates[id]?.hp > 0)).map(([id]) => DIRS.find(d => d.id === id).name);
+    const groundThreats = groundFronts();
+    const exposed = groundThreats.filter(dir => !(S.gates[dir.id]?.hp > 0)).map(dir => dir.name);
     launch.querySelector('small').textContent = groundThreats.length && !army.soldiers.length
       ? '지상 기사가 오지만 배치된 창병이 없습니다 · 막사에서 모집할 수 있습니다'
       : exposed.length
@@ -475,6 +484,16 @@ export function createNights(ctx) {
     const [title, lesson] = NIGHT_LESSON[S.night - 1];
     briefing.textContent = title + ' · ' + lesson;
     launch.before(briefing);
+    if (groundThreats.length && army.soldiers.length) {
+      const deployment = document.createElement('p');
+      const [primary, secondary] = groundThreats;
+      const count = army.soldiers.length;
+      const first = primaryGuardCount(count, secondary);
+      const positions = [`${primary.name} ${first}명`];
+      if (secondary) positions.push(`${secondary.name} ${count - first}명`);
+      deployment.textContent = `창병 배치 ${positions.join(' · ')}. 성문이 있는 길에서는 뒤에서 창으로 지원합니다.`;
+      launch.before(deployment);
+    }
     if (S.towerHp < 60) {
       const repairHint = document.createElement('p');
       repairHint.className = 'tower-prep-warning';
@@ -548,13 +567,13 @@ export function createNights(ctx) {
 
   function update(dt) {
     if (!dawn.hidden && (dawnTime -= dt) <= 0) dawn.hidden = true;
-    signal.hidden = S.phase !== 'night' || S.over || S.rallyUsed || !army.soldiers.some(s => s.state === 'down');
+    signal.hidden = S.phase !== 'night' || S.over || S.rallyUsed || !army.soldiers.length || (!hasBreach() && !army.soldiers.some(s => s.state === 'down'));
     if (S.over) { marks.hidden = true; tutorOff(); return; }
     tutorUpdate(dt);
     if (S.dayCue && S.phase === 'day') { S.dayCue = false; ctx.sfx?.('day_start'); }
     updateMarks();
     fort.update(dt);
-    army.update(dt, {ground: S.phase === 'night' || S.phase === 'boss' ? ctx.raiders().filter(e => e.userData.raid?.ground) : [], night: S.phase === 'night' || S.phase === 'boss'}); army.updateFolk(dt, S.phase === 'day');
+    army.update(dt, {ground: S.phase === 'night' || S.phase === 'boss' ? ctx.raiders().filter(e => e.userData.raid?.ground) : [], night: S.phase === 'night' || S.phase === 'boss', gates: S.gates}); army.updateFolk(dt, S.phase === 'day');
     base.update(dt, {raiders: S.phase === 'night' || S.phase === 'boss' ? ctx.raiders() : [], active: S.phase === 'night' || S.phase === 'boss', day: S.phase === 'day'});
     if (S.phase === 'day') {
       S.t += dt; // 낮은 제한 시간 없음 (경과만 기록) — 풍향탑에서 밤 시작

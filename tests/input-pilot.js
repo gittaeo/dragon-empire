@@ -67,7 +67,8 @@ function tick(g, engageRange, standoff) {
   // --- 조종: 가장 가까운 적을 향해 시점 회전(우클릭 드래그) ---
   if (g.nights?.state.phase === 'night' && !g.nights.state.rallyUsed) {
     const {soldiers, alive} = g.nights.army;
-    if (soldiers.length && (alive === 0 || soldiers.length - alive >= 2)) {
+    const breach = Object.values(g.nights.state.gates).some(gate => gate.hp <= 0);
+    if (soldiers.length && (breach || alive === 0 || soldiers.length - alive >= 2)) {
       key('KeyT', true); key('KeyT', false);
     }
   }
