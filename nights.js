@@ -11,6 +11,7 @@ import {createArmy, primaryGuardCount} from './army.js';
 export const NIGHTS_TOTAL = 3;
 export const BUILD_COINS = {house: [4, 6], barracks: [6, 8], gate: [5, 8], tower: [6, 8]};
 export const SALE_PRICE = {branch: 2, stone: 1, shard: 3};
+const DEFENSE_REWARD = 6;
 const DRAGON_BRANCHES = [
   {name: '진화와 혈통', icon: '◇', nodes: [
     {id: 'drake', night: 2, cost: 4, stage: 2, name: '드레이크 진화', desc: '해츨링에서 진화 · 첫 전투 스킬 해금'},
@@ -159,7 +160,7 @@ export function createNights(ctx) {
     const fallen = army.soldiers.length - army.alive;
     dawn.querySelector('strong').textContent = `${S.night - 1}번째 밤을 버텼습니다`;
     tower.textContent = `풍향탑 ${Math.ceil(towerAtDusk)} → ${Math.ceil(S.towerHp)} · 처치 용 ${nightKillsBy.dragon} / 망루 ${nightKillsBy.tower} / 병사 ${nightKillsBy.soldier}`;
-    rewards.textContent = ['수입 금화 ' + (2 + S.workers) + (Object.keys(income).length ? ' · ' + costText(income) : ''), restored && '성문 복구 ' + restored, fallen && '병사 복귀 ' + fallen].filter(Boolean).join(' · ');
+    rewards.textContent = [`수입 금화 ${DEFENSE_REWARD + S.workers} (방어 보상 ${DEFENSE_REWARD} + 일꾼 ${S.workers})` + (Object.keys(income).length ? ' · ' + costText(income) : ''), restored && '성문 복구 ' + restored, fallen && '병사 복귀 ' + fallen].filter(Boolean).join(' · ');
     dawnTime = 6;
     dawn.hidden = false;
   }
@@ -221,10 +222,10 @@ export function createNights(ctx) {
   function startDay() {
     S.phase = 'day'; S.dayCue = true; S.t = 0; S.crafted = 0; S.dirs = forecast(rngFor(runSeed, S.night, 'forecast')); showOmens();
     tod.setHour(12);
-    // 아침 수입 (§3.3): 탑 생존 가지1·돌1 + 일꾼 n → 가지 ⌈n/2⌉·돌 ⌊n/2⌋ + 용 기여 처치 6당 파편 1(상한 3)
+    // 아침 수입: 풍향탑 방어 보상 + 일꾼당 금화 1 + 용 기여 처치 6당 파편 1(상한 3)
     if (S.night > 1) { const w = S.workers || 0, got = {}, sh = Math.min(3, Math.floor((S.dragonKills || 0) / 6)); if (sh) got.shard = sh;
       for (const [k, n] of Object.entries(got)) gnd.world.bag[k] = (gnd.world.bag[k] || 0) + n;
-      S.coins += 2 + w;
+      S.coins += DEFENSE_REWARD + w;
       showDawn(got, Object.values(S.gates).filter(g => g.hp < g.max).length);
     }
     S.nightKills = 0; S.dragonKills = 0;

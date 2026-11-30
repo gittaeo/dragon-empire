@@ -110,7 +110,7 @@ const path = require('node:path');
         const dawn = page.locator('#dawn-report');
         await dawn.waitFor({state: 'visible', timeout: 15000});
         assert.match(await dawn.innerText(), new RegExp(night + '번째 밤을 버텼습니다'));
-        assert.match(await dawn.innerText(), /수입 금화/);
+        assert.match(await dawn.innerText(), /수입 금화.*방어 보상 6/);
         await dawn.getByRole('button', {name: '아침 기록 닫기'}).click();
         await dawn.waitFor({state: 'hidden'});
         if (night === 1) {

@@ -9,8 +9,14 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const out = path.join(root, 'dist', 'itch');
-const zip = path.join(root, 'dist', 'dragon-empire-three-nights.zip');
+const dist = path.join(root, 'dist');
+const out = path.join(dist, 'itch');
+const zip = path.join(dist, 'dragon-empire-three-nights.zip');
+fs.mkdirSync(dist, {recursive:true});
+const expectedDist = path.join(fs.realpathSync(root), 'dist');
+if (fs.realpathSync(dist) !== expectedDist || (fs.existsSync(out) && fs.realpathSync(out) !== path.join(expectedDist, 'itch'))) {
+  throw new Error('Build output must stay inside the checkout.');
+}
 
 // 1) 진입점에서 정적 import를 따라가며 JS 수집 (동적 import live-reload는 제외)
 const js = new Set();

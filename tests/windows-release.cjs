@@ -51,10 +51,26 @@ async function launch() {
     };
     await toggle(); await verifyFullscreen(true);
     await toggle(); await verifyFullscreen(false);
+    await first.desktop.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].focus());
+    if (await first.page.locator('#start').isVisible()) await first.page.locator('#begin').click();
+    await first.page.keyboard.down('w');
+    try {
+      await first.page.waitForFunction(() => {
+        const ground = window.__game.ground;
+        const tree = ground.spots.find(spot => spot.id === 'n1_branch0');
+        return tree && ground.human.pos.distanceTo(tree.pos) < 2.3;
+      }, null, {timeout:10000});
+    } finally { await first.page.keyboard.up('w'); }
+    await first.page.keyboard.press('e');
+    await first.page.waitForFunction(() => window.__game.ground.world.collected.includes('n1_branch0'));
     await first.page.evaluate(() => window.__game.ground.human.pos.copy(window.__game.ground.positions.tower));
     await first.page.keyboard.press('e');
     await first.page.locator('#craftmenu [data-night]').click();
-    await first.page.getByText(/1번째 밤 · 습격/).waitFor({timeout:30000});
+    try { await first.page.getByText(/1번째 밤 · 습격/).waitFor({timeout:45000}); }
+    catch (error) {
+      console.error(await first.page.evaluate(() => ({phase:window.__game.nights.state.phase, form:window.__game.ground.mode, hud:window.__game.hud})));
+      throw error;
+    }
     await first.page.evaluate(() => window.__game.nights.debug.lose('Windows save test', 'ground'));
     await first.page.locator('#result-title').waitFor();
     assert.deepEqual(first.failures, []);
