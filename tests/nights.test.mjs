@@ -57,13 +57,13 @@ test('parseSeed accepts only unsigned 32-bit decimal strings', () => {
   for (const [input, expected] of [['0', 0], ['0001', 1], ['4294967295', 4294967295], [null, null], ['', null], ['-1', null], ['1.0', null], [' 1', null], ['4294967296', null], ['00000000000', null]]) assert.equal(parseSeed(input), expected, String(input));
 });
 
-test('v2 scripted waves match forecast totals and fixed first-night composition', () => {
+test('scripted waves match forecast totals and preserve the stages’ key threats', () => {
   const kinds = ['moth', 'knight', 'rider', 'siege'];
   for (let seed = 0; seed < 2000; seed++) for (let night = 1; night <= 3; night++) {
     const dirs = forecast(rngFor(seed, night, 'forecast'));
     const args = {night, runSeed: seed, dirs}, result = buildWaves(args);
     assert.deepEqual(result, buildWaves(args));
-    assert.equal(result.version, 2); assert.equal(result.seed, seed);
+    assert.equal(result.version, WAVES_VERSION); assert.equal(result.seed, seed);
     assert.equal(result.waves.length, WAVE_SCRIPT[night].length);
     const totals = {};
     result.waves.forEach((w, i) => {
@@ -77,6 +77,7 @@ test('v2 scripted waves match forecast totals and fixed first-night composition'
     });
     assert.deepEqual(forecastTotals(result), totals);
     if (night === 1) assert.deepEqual(kinds.map(k => result.waves.reduce((sum,w)=>sum+w[k],0)), [19,3,0,0]);
+    if (night === 3) assert.deepEqual(kinds.map(k => result.waves.reduce((sum,w)=>sum+w[k],0)), [32,16,2,2]);
   }
 });
 

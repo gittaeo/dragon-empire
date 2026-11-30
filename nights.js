@@ -57,18 +57,18 @@ export const RECIPES_N = {
 export function forecast(rand = Math.random) { const i = Math.floor(rand() * 4), j = (i + 1 + Math.floor(rand() * 3)) % 4; return [DIRS[i], DIRS[j]]; }
 // ── 시드 기반 웨이브 (docs/NIGHTS_WAVES.md, Codex 설계) ──
 // PRNG: mulberry32. 스트림 시드: FNV-1a 32비트로 `${runSeed}:${night}:${tag}` 해시 (버전 1 고정)
-export const WAVES_VERSION = 2;
+export const WAVES_VERSION = 3;
 export function mulberry32(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export function streamSeed(runSeed, night, tag) { let h = 0x811c9dc5; for (const c of `${runSeed >>> 0}:${night}:${tag}`) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; } return h; }
 export const rngFor = (runSeed, night, tag) => mulberry32(streamSeed(runSeed, night, tag));
 export function parseSeed(str) { if (str == null || !/^\d{1,10}$/.test(str)) return null; const n = Number(str); return n <= 0xffffffff ? n : null; }
 // 패턴: alternate(A,B,A,B…) · focus(A,A,B,A… 한쪽 집중) / 수정자: escort(사냥꾼 호위, 2밤~) · rush(마지막 파 한 방향 돌진 ×1.15, 2밤~)
 export const RUSH_SPEED = 1.15;
-// v2 대본 (DEFENSE_V2_DECISION §3.5): [방향, 나방, 기사, 기수, 공성꾼, 수정자]
+// 대본 (DEFENSE_V2_DECISION §3.5): [방향, 나방, 기사, 기수, 공성꾼, 수정자]
 export const WAVE_SCRIPT = {
   1: [['A', 5, 0, 0, 0], ['B', 5, 0, 0, 0], ['A', 3, 3, 0, 0], ['B', 6, 0, 0, 0]],
   2: [['A', 6, 0, 0, 0], ['B', 5, 0, 1, 0], ['A', 4, 3, 0, 0], ['B', 4, 3, 1, 0], ['A', 5, 2, 0, 1, 'rush']],
-  3: [['A', 7, 0, 1, 0], ['B', 4, 4, 0, 0], ['A', 6, 3, 0, 0], ['B', 4, 3, 1, 1], ['A', 5, 4, 0, 0], ['B', 6, 4, 0, 1]],
+  3: [['A', 7, 0, 1, 0], ['B', 4, 4, 0, 0], ['A', 6, 3, 0, 0], ['B', 4, 3, 1, 1], ['A', 5, 3, 0, 0], ['B', 6, 3, 0, 1]],
 };
 export function buildWaves({night, runSeed, dirs}) {
   const r = rngFor(runSeed, night, 'pattern'), swap = night > 1 && r() < .5; // 1밤은 고정(지상은 A만), 2·3밤은 A/B 배정만 시드 무작위
