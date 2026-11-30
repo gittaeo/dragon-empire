@@ -124,11 +124,18 @@
     var s = document.getElementById('start'); if (!s) return;
     s.hidden = false; s.innerHTML = '<div class="panel hero fail"><h2 class="title"><span>Dragon</span><span>Empire</span></h2><p class="lead"><b>' + title + '</b><br>' + msg + '</p><button onclick="location.reload()">다시 시도 <span>↗</span></button></div>';
   }
-  var ok = false; try { var c = document.createElement('canvas'); ok = !!(window.WebGL2RenderingContext && c.getContext('webgl2')) || !!c.getContext('webgl'); } catch (e) {}
-  if (!ok) { window.DE_NO_WEBGL = true; addEventListener('DOMContentLoaded', function () { fail('이 브라우저에서는 3D(WebGL)를 쓸 수 없습니다', '최신 Chrome·Edge·Firefox에서 하드웨어 가속을 켜고 다시 열어 주세요. PC 키보드·마우스를 권장합니다.'); }); return; }
-  setTimeout(function () { if (!window.__game) fail('게임을 불러오지 못했습니다', '네트워크가 느리거나 파일 일부를 받지 못했습니다. 새로고침해 주세요.'); }, 20000);
+  var ok = false; try { ok = !!document.createElement('canvas').getContext('webgl2'); } catch (e) {}
+  if (!ok) { window.DE_NO_WEBGL = true; fail('이 환경에서는 WebGL 2를 사용할 수 없습니다', '하드웨어 가속을 켜고 그래픽 드라이버를 확인한 뒤 다시 열어 주세요.'); return; }
+  function loadFailed() { if (!window.__game) fail('게임을 불러오지 못했습니다', '파일 또는 그래픽 초기화에 문제가 생겼습니다. 다시 실행해 주세요.'); }
+  addEventListener('de-load-failed', loadFailed, {once:true});
+  setTimeout(loadFailed, 20000);
 })();
 </script>
-<script type="module" src="game.js"></script>
+<script type="module" id="game-entry">
+if (!window.DE_NO_WEBGL) import('./game.js').catch(error => {
+  console.error(error);
+  dispatchEvent(new Event('de-load-failed'));
+});
+</script>
 </body>
 </html>

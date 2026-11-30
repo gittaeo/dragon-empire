@@ -5,9 +5,10 @@
 // - 이 스크립트는 업로드하지 않는다. 공개·업로드는 사용자 결정.
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {execFileSync} from 'node:child_process';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist', 'itch');
 const zip = path.join(root, 'dist', 'dragon-empire-three-nights.zip');
 
@@ -33,7 +34,7 @@ for (const f of [...files].sort()) {
   const dst = path.join(out, f); fs.mkdirSync(path.dirname(dst), {recursive: true});
   if (f === 'index.html') {
     let html = fs.readFileSync(path.join(root, f), 'utf8');
-    const tag = '<script type="module" src="game.js"></script>';
+    const tag = '<script type="module" id="game-entry">';
     if (!html.includes(tag)) { console.error('index.html 진입 스크립트를 찾지 못함'); process.exit(1); }
     html = html.replace(tag, `<script>window.DE_RELEASE = {mode: 'nights'};</script>\n${tag}`)
       .replace(/<title>[^<]*<\/title>/, '<title>Dragon Empire · 풍향탑의 세 밤</title>');

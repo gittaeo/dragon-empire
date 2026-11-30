@@ -1,0 +1,11 @@
+{
+  "name": "dragon-empire-desktop",
+  "productName": "Dragon Empire",
+  "version": "0.1.0",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {"setup": "install-electron"},
+  "devDependencies": {
+    "electron": "45.5.0"
+  }
+}
