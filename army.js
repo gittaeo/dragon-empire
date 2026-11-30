@@ -76,12 +76,12 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
       s.gatePost = gates[dir.id]?.hp > 0;
       const off = (k - (cnt - 1) / 2) * SOLDIER.spacing;
       const base = dirPos(dir.a, s.gatePost ? GATE_POST_RADIUS : SOLDIER.slotR), side = new T.Vector3(Math.cos(dir.a), 0, Math.sin(dir.a));
-      s.slot = base.clone().addScaledVector(side, off); s.slot.y = groundAt(s.slot.x, s.slot.z); s.dir = dir; s.regrouped = false; s.target = null; s.state = s.hp > 0 ? 'return' : 'down'; });
+      s.slot = base.clone().addScaledVector(side, off); s.slot.y = groundAt(s.slot.x, s.slot.z); s.dir = dir; s.regrouped = false; s.relievingTower = false; s.target = null; s.state = s.hp > 0 ? 'return' : 'down'; });
   }
-  const isCovered = (s, gates) => !!(s.gatePost && !s.regrouped && gates[s.dir.id]?.hp > 0);
+  const isCovered = (s, gates) => !!(s.gatePost && !s.regrouped && !s.relievingTower && gates[s.dir.id]?.hp > 0);
   // 아침: 전원 복귀(부상 회복) → 막사 앞
   function morning() {
-    soldiers.forEach((s, i) => { s.hp = s.max; s.state = 'idle'; s.target = null; s.regrouped = false; s.mesh.visible = true; s.mesh.rotation.z = 0;
+    soldiers.forEach((s, i) => { s.hp = s.max; s.state = 'idle'; s.target = null; s.regrouped = false; s.relievingTower = false; s.mesh.visible = true; s.mesh.rotation.z = 0;
       const p = (rally || towerPos).clone().add(new T.Vector3((i % 3 - 1) * 1.3, 0, 2 + Math.floor(i / 3) * 1.3)); s.slot = p; s.mesh.position.set(p.x, groundAt(p.x, p.z), p.z); s.mesh.traverse(o => { if (o.material?.transparent) o.material.opacity = 1; }); });
   }
   function hurt(s, n) {
@@ -126,6 +126,11 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
     return L;
   }
   function update(dt, {ground = [], night = false, gates = {}} = {}) {
+    let towerThreat = null, threatDistance = 13;
+    if (night) for (const enemy of ground) {
+      const distance = Math.hypot(enemy.position.x - towerPos.x, enemy.position.z - towerPos.z);
+      if (enemy.parent && distance < threatDistance) { towerThreat = enemy; threatDistance = distance; }
+    }
     for (const s of soldiers) {
       const m = s.mesh; m.userData.bar.visible = night && s.state !== 'down'; m.userData.bar.scale.x = Math.max(.01, s.hp / s.max);
       if (s.state === 'down') { s.downT += dt; m.rotation.z = Math.min(1.4, s.downT * 3); if (s.downT > 1.2) m.visible = false; continue; }
@@ -135,13 +140,16 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, burst, sfx}) {
       // 복귀한 병사는 어느 성문에서 왔든 풍향탑 안쪽의 침입자를 맡는다.
       const anchor = s.regrouped ? towerPos : s.slot;
       const leash = s.regrouped ? SOLDIER.slotR * .55 : SOLDIER.leash;
-      const covered = isCovered(s, gates);
+      if (s.relievingTower) s.target = null;
+      s.relievingTower = false;
       if (!s.target || !s.target.parent || Math.hypot(s.target.position.x - anchor.x, s.target.position.z - anchor.z) > leash + 2) {
         s.target = null; let bd = leash;
         for (const e of ground) { const d = Math.hypot(e.position.x - anchor.x, e.position.z - anchor.z); if (d < bd && e.parent) { bd = d; s.target = e; } }
       }
+      if (!s.target && towerThreat?.parent) { s.target = towerThreat; s.relievingTower = true; }
       if (s.target) {
         s.state = 'engage';
+        const covered = isCovered(s, gates);
         if (covered) {
           moveTo(s, s.slot, dt, SOLDIER.speed);
           m.rotation.y = Math.atan2(s.target.position.x - m.position.x, s.target.position.z - m.position.z);

@@ -21,6 +21,7 @@ async function launch() {
     page.on('response', response => { if (response.status() >= 400) failures.push(`${response.status()} ${response.url()}`); });
     page.on('request', request => { if (/^https?:/.test(request.url())) failures.push(request.url()); });
     await page.getByRole('button', {name:/첫 낮 시작/}).waitFor({timeout:60000});
+    assert.match(await page.locator('.hero > small.note:last-of-type').innerText(), /F11 전체 화면/);
     await page.locator('#begin').click();
     assert.equal(new URL(page.url()).protocol, 'dragon:');
     assert.deepEqual(await page.evaluate(() => window.__game.ground.locomotionClips), {walk:'Walk', run:'Run'});

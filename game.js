@@ -916,7 +916,9 @@ if (NIGHTS) { // 세 밤 시작 화면 문구 (docs/RELEASE_ITCH.md 페이지 �
   $('.hero .eyebrow').textContent = '풍향탑의 세 밤';
   $('.hero .subtitle').innerHTML = '풍향탑의 <em>세 밤</em>';
   $('.hero .lead').textContent = '낮에는 마을 사람들과 성문을 세우세요. 밤에는 용으로 날아올라 그들의 집을 지키세요.';
-  $('.hero > small.note:last-of-type').textContent = '개발 중인 브라우저 게임 · PC 키보드·마우스 권장 · 모바일은 실험 중';
+  $('.hero > small.note:last-of-type').textContent = RELEASE?.platform === 'windows'
+    ? '키보드·마우스 · F11 전체 화면'
+    : 'PC 키보드·마우스 권장 · 모바일은 실험 중';
   $('#slots').hidden = true; $('#begin').innerHTML = '첫 낮 시작 <span>↗</span>'; $('#explore-link').hidden = !!RELEASE; $('#nights-btn').hidden = true;
   try { const b = JSON.parse(store.get('dragonEmpireNightsBest') || 'null'); if (b) $('#nights-best').textContent = '최고 기록 · ' + (b.won ? '세 밤 승리' : b.night + '번째 밤') + ' · 풍향탑 ' + b.tower; } catch {} }
 else { renderSlots(); $('#nights-btn').onclick = () => { location.href = '?mode=nights'; }; }

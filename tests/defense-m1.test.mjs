@@ -41,7 +41,7 @@ test('regroup recalls fallen soldiers behind the gate without healing active sol
   assert.equal(active.hp, 60);
   assert.deepEqual(fallen.mesh.position.toArray(), deployed.lerp(tower, .5).toArray());
   const foe = new T.Object3D();
-  foe.position.copy(tower).add(new T.Vector3(0, 0, 9));
+  foe.position.copy(tower).add(new T.Vector3(0, 0, 17));
   fallen.mesh.parent.add(foe);
   army.update(.016, {ground: [foe], night: true});
   assert.equal(fallen.target, foe, 'a recalled north guard defends the tower from a southern breach');
@@ -69,6 +69,13 @@ test('two guards cover both assault routes and a guard holds position until the 
   assert.equal(army.isCovered(north, gates), false);
   army.update(.2, {ground:[knight], night:true, gates});
   assert.ok(north.mesh.position.z < north.slot.z);
+  knight.position.set(0, 0, -9);
+  army.update(.2, {ground:[knight], night:true, gates});
+  assert.equal(east.target, knight, 'a guard on a quiet lane responds to attacks at the tower');
+  assert.equal(army.isCovered(east, gates), false);
+  knight.removeFromParent();
+  army.update(.2, {ground:[], night:true, gates});
+  assert.equal(army.isCovered(east, gates), true, 'the guard returns to cover after the tower is clear');
   army.hurt(east, 20);
   const eastPosition = east.mesh.position.clone();
   assert.equal(army.fallBack(), 2);
