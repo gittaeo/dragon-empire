@@ -25,9 +25,9 @@
 - 실행: `node server.cjs` 후 **http://127.0.0.1:4178/?mode=nights** (같은 판 재현: `&seed=1234`)
 - 출시 빌드: `node scripts/build-itch.mjs` → `dist/itch/`와 ZIP (업로드는 하지 않음, 쿼리 없이 세 밤으로 시작)
 - Windows x64 로컬 빌드: `npm ci --prefix desktop` → `npm run setup --prefix desktop` → `node scripts/build-windows.mjs`. `dist/windows-x64/Dragon Empire.exe`를 실행합니다. 실행 파일과 같은 폴더의 리소스가 필요합니다. `F11`로 전체 화면을 전환할 수 있습니다.
-- 테스트: `node --test tests/*.test.mjs` (단위), Playwright 계측 `tests/nights-play.cjs`·`tests/nights-onboarding.cjs`·`tests/release-build.cjs`
+- 테스트: `node --test tests/*.test.mjs` (단위), Playwright 계측 `tests/nights-play.cjs`·`tests/nights-onboarding.cjs`·`tests/release-build.cjs`·`tests/windows-release.cjs`. 연속 전투는 `tests/defense-m1-bot.cjs`에 `NIGHT=3`, `SEED`를 지정합니다. `BLOODLINE=storm`은 폭풍 경로, `PREP_STRATEGY=garrison`은 셋째 낮 막사 우선 시험입니다.
 - 설계 문서: [DEFENSE_V2_DECISION](docs/design/DEFENSE_V2_DECISION.md) · [M1_QA_RESULTS](docs/design/M1_QA_RESULTS.md) · [PIVOT_THREE_NIGHTS](docs/PIVOT_THREE_NIGHTS.md) · [WAVES](docs/NIGHTS_WAVES.md) · [BOSS](docs/NIGHTS_BOSS.md) · [ONBOARDING](docs/NIGHTS_ONBOARDING.md) · [RELEASE_ITCH](docs/RELEASE_ITCH.md) · [PLAYTEST_KIT](docs/PLAYTEST_KIT.md)
-- 상태: 일부 자동 회귀는 통과했지만 M1 병사 처치 비율 목표에는 미달했습니다. 사람 손 플레이 밸런스, 모바일 실기기, 실제 itch 임베드, 에셋 상업 이용 권리는 아직 확인 전입니다.
+- 검증 상태: 브라우저와 Windows 실행 파일에서 첫 밤 진입을 확인했습니다. 시드별 연속 전투 결과는 [HANDOFF](docs/HANDOFF.md)에 기록합니다. 초행 플레이어의 재미와 난이도, 모바일 실기기, 에셋 상업 이용 권리는 아직 확인 전입니다.
 
 ## 현재 플레이할 수 있는 것
 

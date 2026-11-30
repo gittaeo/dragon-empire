@@ -494,6 +494,17 @@ export function createNights(ctx) {
       if (secondary) positions.push(`${secondary.name} ${count - first}명`);
       deployment.textContent = `창병 배치 ${positions.join(' · ')}. 성문이 있는 길에서는 뒤에서 창으로 지원합니다.`;
       launch.before(deployment);
+      const barracks = base.pad('barracks');
+      const next = base.next(barracks);
+      const unassigned = S.residents - count;
+      if (barracks.level && next && unassigned > 0) {
+        const hint = document.createElement('p');
+        const recruits = Math.min(unassigned, next.cap - S.soldierCap);
+        const cost = BUILD_COINS.barracks[barracks.level];
+        hint.textContent = `막사 정원 ${count}/${S.soldierCap}명. 막사를 강화하면 금화 ${cost}로 창병 ${recruits}명을 더 배치할 수 있습니다.`;
+        hint.className = 'tower-prep-warning';
+        launch.before(hint);
+      }
     }
     if (S.towerHp < 60) {
       const repairHint = document.createElement('p');

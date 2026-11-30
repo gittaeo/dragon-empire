@@ -8,6 +8,7 @@ const {execFileSync} = require('node:child_process');
 const assert = require('node:assert/strict');
 const seed = process.env.SEED || '1', prep = 'shield', targetNight = Number(process.env.NIGHT || 1), aim = process.env.AIM || 'precise', jitter = Number(process.env.AIM_JITTER || .025), bossJitter = Number(process.env.BOSS_JITTER || .3), fireGate = Number(process.env.AIM_GATE || .06), rev=process.env.GAME_REV || null;
 const storm = process.env.BLOODLINE === 'storm';
+const garrisonFirst = process.env.PREP_STRATEGY === 'garrison';
 if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair'].includes(prep) || ![1,2,3].includes(targetNight) || !['precise','human'].includes(aim) || !Number.isFinite(jitter) || jitter<0 || jitter>1 || !Number.isFinite(bossJitter) || bossJitter<0 || bossJitter>1 || !Number.isFinite(fireGate) || fireGate<=0 || fireGate>1) throw Error('invalid SEED, PREP, NIGHT, AIM, AIM_JITTER, BOSS_JITTER or AIM_GATE');
 (async () => {
   const browser = await chromium.launch({headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--no-sandbox']});
@@ -78,7 +79,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       const towerByDirection = {n:'tower_ne', e:'tower_se', s:'tower_sw', w:'tower_nw'};
       const priority = night === 1 ? ['barracks', ...ground, ...(targetNight > 1 ? [towerByDirection[air[0]]] : [])]
         : night === 2 ? [...ground, 'house_2', ...air.map(dir => towerByDirection[dir])]
-        : [...ground, 'barracks', 'house_3', ...air.map(dir => towerByDirection[dir])];
+        : [...(garrisonFirst ? ['barracks', 'house_3', ...ground] : [...ground, 'barracks', 'house_3']), ...air.map(dir => towerByDirection[dir])];
       for (const id of new Set(priority)) {
         const pad = (await snapshot()).pads.find(p => p.id === id);
         const entry = await page.evaluate(async ({id, level}) => {
@@ -111,7 +112,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       console.log('PREP', JSON.stringify({night,coins:final.coins,tower:final.hp,builds:final.pads.filter(p=>p.level)}));
     }
     await prepare(1);
-    const crafted = true, note = targetNight === 1 ? 'standard barracks+gate A; daytime teleports' : 'daily upgrades and sales; day and morning positioning shortcuts';
+    const crafted = true, note = targetNight === 1 ? 'standard barracks+gate A; daytime teleports' : `daily upgrades and sales; day and morning positioning shortcuts; night 3 ${garrisonFirst ? 'garrison' : 'gates'} first`;
     const nights=[];
     for (let n=1;n<=targetNight;n++) {
       await page.waitForFunction(n => {const g=window.__game;return g.hud.over || (g.nights.state.phase==='night' && g.nights.state.night===n);},n,{timeout:180000});
