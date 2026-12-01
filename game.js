@@ -12,7 +12,10 @@ import {FlightAnimator} from './dragon-anim.js';
 import {createAudio} from './audio.js';
 import {syncTrials, emptyGrowth, migrateGrowth, accrueRest, tickPlay, combatXp, oneTime, gateFor, holdAtGate, REWARDS, SITES, DISCOVERY_STAGE_MUL} from './growth.js';
 import {createQuests} from './quests.js';
+import {applyHunt} from './defense-tactics.js';
 import {createNights, parseSeed, FINALE} from './nights.js';
+import {campaignFor} from './campaign.js';
+import {readCampaignCheckpoint, saveCampaignDawn, finishCampaignSave} from './campaign-checkpoint.js';
 import {createGround, ZONE, activeSlot, listSlots, MAX_SLOTS, ACTIVE_SLOT_KEY} from './ground.js';
 import {createSkillSystem, skillFor, fireTrait, SLOT_UNLOCK, COMBO_WINDOW, comboLabel, ULT_PER_KILL, ULT_PER_SEC} from './skills.js';
 
@@ -57,6 +60,7 @@ const params = new URLSearchParams(location.search);
 const playtest = params.get('playtest') === '1';
 const RELEASE = window.DE_RELEASE || null;
 const NIGHTS = params.get('mode') === 'nights' || RELEASE?.mode === 'nights', NIGHTS_SLOT = 9;
+let activeCampaign = campaignFor(params.get('campaign'));
 const XP_TEST_MUL = Math.min(20, Math.max(1, +params.get('xp') || 1)); // 테스트 전용: ?xp=8 이면 성장 경험치 8배(진화 확인용)
 if (params.get('live')) import('./live-reload.js'); // 개발용: 옆 창에서 저장 즉시 반영
 const animCam = params.get('animcam'), animDist = +(params.get('animdist') || 16), camOff = new T.Vector3();
@@ -286,7 +290,7 @@ function refresh() {
   else { const need = rankXpToNext(rank); $('#xp').style.width = rankXp / need * 100 + '%'; $('#xptext').textContent = `황제 위계 경험치 ${rankXp} / ${need}`; }
   $('#hp').style.width = Math.max(0, hp / maxHp * 100) + '%';
   $('#kills').textContent = NIGHTS ? `처치 ${kills}` : `처치 ${kills} · 발견 ${growth.discovered.length}/${SITES.length}`;
-  $('#objective').textContent = NIGHTS ? '풍향탑의 세 밤 · ' + (nights ? Math.min(nights.state.night, 3) + ' / 3밤' : '') : level >= MAX_LEVEL ? '황제의 하늘 · 사냥하며 위계를 올리세요 (귀환 시 보상)' : st === 3 ? 'Lv.30 드래곤 엠페러로 진화하세요' : st === 2 ? 'Lv.20 3단계 진화까지 성장하세요' : 'Lv.10 진화의 갈림길까지 성장하세요';
+  $('#objective').textContent = NIGHTS ? activeCampaign.title + (nights ? ` · ${nights.state.night} / ${activeCampaign.nights}밤` : '') : level >= MAX_LEVEL ? '황제의 하늘 · 사냥하며 위계를 올리세요 (귀환 시 보상)' : st === 3 ? 'Lv.30 드래곤 엠페러로 진화하세요' : st === 2 ? 'Lv.20 3단계 진화까지 성장하세요' : 'Lv.10 진화의 갈림길까지 성장하세요';
   $('#return').hidden = NIGHTS || level < MAX_LEVEL || over; $('#pause-return').hidden = NIGHTS || level < MAX_LEVEL;
 }
 function showCombo() {
@@ -330,6 +334,7 @@ let prewarmed = false;
 function start() { sfx('ui_click'); ambStage = stage(); audio.startAmbience(ambStage); if (!prewarmed) { prewarmed = true; try { skills.prewarm(renderer, camera); } catch (e) { console.warn(e); } } playing = true; paused = false; $('#start').hidden = true; $('#hud').hidden = false; touch.setVisible(true); refresh(); }
 function pause() { audio.stopAmbience(); audio.stop?.('assault_warn'); // 일시정지 중 예고음 정지(재개 시 이어 재생 안 함 — Codex 계약)
   paused = true; clearInput(); touch.setVisible(false); $('#start').hidden = false; $('#begin').textContent = '비행 계속하기 ↗';
+  $('#campaign-picker').hidden = true; $('#campaign-continue').hidden = true;
   $('#playtest-stop').hidden = !NIGHTS || !playtest; refresh(); }
 $('#begin').onclick = start; $('#restart').onclick = () => location.reload();
 $('#playtest-stop').onclick = () => {
@@ -347,17 +352,18 @@ document.querySelectorAll('[data-path]').forEach(b => b.onclick = () => {
 });
 function endNights(won, why, S) {
   if (over) return; over = true; playing = false; touch.setVisible(false); document.exitPointerLock?.();
+  if (won && S.campaign === 'long') finishCampaignSave(store, S.seed);
   audio.stopAmbience(); audio.stop?.('assault_warn'); clearInput();
   for (const b of bolts) scene.remove(b.o); bolts.length = 0; for (const b of enemyBolts) scene.remove(b.o); enemyBolts.length = 0;
   const rec = {won, night: S.night, tower: Math.max(0, Math.ceil(S.towerHp)), kills, time: Math.round(runTime)};
-  let best = null; try { best = JSON.parse(store.get('dragonEmpireNightsBest') || 'null'); } catch {}
+  let best = null; try { best = JSON.parse(store.get(activeCampaign.bestKey) || 'null'); } catch {}
   const better = S.lossCause !== 'stopped' && (!best || (rec.won && !best.won) || (rec.won === best.won && (rec.night > best.night || (rec.night === best.night && rec.tower > best.tower))));
-  if (better) store.set('dragonEmpireNightsBest', JSON.stringify(rec));
+  if (better) store.set(activeCampaign.bestKey, JSON.stringify(rec));
   const mm = Math.floor(rec.time / 60), ss = String(rec.time % 60).padStart(2, '0');
   const phaseLabel = {day: '낮', dusk: '해질녘', morning: '아침', await: '아침'}[S.phase] || '밤';
   const stageLabel = {crown: '대관식', boss: '루세르나 전투'}[S.phase] || `${rec.night}번째 ${phaseLabel}`;
   const endLabel = S.lossCause === 'stopped' ? `${stageLabel}에 중단` : `${rec.night}번째 밤에서 멈췄습니다`;
-  $('#result-label').textContent = 'THREE NIGHTS OF THE WIND TOWER';
+  $('#result-label').textContent = activeCampaign.title;
   $('#result-title').textContent = won ? '풍향탑을 지켰습니다' : why;
   $('#result-desc').textContent = `${won ? why : endLabel} · 풍향탑 ${rec.tower}/100 · ${kills}마리 처치 · ${mm}:${ss} · seed ${S.seed}${better ? ' · 최고 기록!' : best ? ' · 최고 ' + (best.won ? '승리' : best.night + '번째 밤') : ''}`;
   const st = S.stats || {};
@@ -370,11 +376,12 @@ function endNights(won, why, S) {
   $('#result-tip').hidden = won || !hints[S.lossCause];
   $('#result-tip').textContent = hints[S.lossCause] || '';
   $('#result-stats').textContent = `탑 피격 ${st.raidHits ?? 0}회 · 루세르나 등불 요격 ${st.intercepted ?? 0}회`;
-  const report = {...rec, seed: S.seed, lossCause: S.lossCause, stats: st};
+  const report = {...rec, campaign: S.campaign, seed: S.seed, lossCause: S.lossCause, stats: st};
   console.info('[세 밤 결과]', JSON.stringify(report));
   if (playtest) showPlaytestReport(report, won ? '승리' : endLabel);
   const retryUrl = same => {
     const url = new URL(location.href);
+    url.searchParams.delete('continue');
     if (same) url.searchParams.set('seed', S.seed);
     else url.searchParams.delete('seed');
     return url;
@@ -383,6 +390,7 @@ function endNights(won, why, S) {
   $('#restart').onclick = () => location.assign(retryUrl(true));
   $('#restart-new').hidden = false;
   $('#restart-new').onclick = () => location.assign(retryUrl(false));
+  if (!won && S.campaign === 'long') showCheckpointLink($('#result-continue'), readCampaignCheckpoint(store));
   $('#return').hidden = true; $('#start').hidden = true; $('#result').hidden = false;
 }
 function showPlaytestReport(report, outcome) {
@@ -393,7 +401,7 @@ function showPlaytestReport(report, outcome) {
   $('#playtest-copy').onclick = async () => {
     const score = $('#playtest-score').value;
     const reason = {ground: '지상 기사', air: '등불 나방', assault: '루세르나의 등불', dragon: '용 체력 소진', stopped: '플레이어가 중단'}[report.lossCause];
-    const text = [`풍향탑의 세 밤 · 시드 ${report.seed}`, `${outcome} · 탑 HP ${report.tower} · ${report.time}초`,
+    const text = [`${activeCampaign.title} · 시드 ${report.seed}`, `${outcome} · 탑 HP ${report.tower} · ${report.time}초`,
       reason && '종료 원인: ' + reason, score && '즐거움: ' + score + '/5', input.value.trim()].filter(Boolean).join('\n');
     output.value = text;
     try {
@@ -630,7 +638,8 @@ function updateBolts(dt) {
     if (hit) {
       const at = b.o.position.clone();
       const armored = !!hit.userData.raid?.ground;
-      damageEnemy(hit, armored ? b.dmg * .5 : b.dmg, path === 'storm' ? 0x7de6ff : 0xffa54c, false, armored);
+      const direct = applyHunt(b, hit, nights?.state.upgrades);
+      damageEnemy(hit, armored ? direct * .5 : direct, path === 'storm' ? 0x7de6ff : 0xffa54c, false, armored);
       skills.onBoltHit(path, stage(), hit.parent ? hit : null, at, b.dmg);
       // 화염 3단계: 관통(남은 관통 수만큼 계속 날아감)
       if (b.pierce > 0) { b.pierce--; (b.hitSet ||= new Set()).add(hit); } else b.life = 0;
@@ -650,6 +659,7 @@ function updateEnemies(dt) {
   dashTimer -= dt;
   const contactBase = 3.2 * sc + 4;
   for (const e of [...enemies]) {
+    if (e.userData.lit > 0) e.userData.lit = Math.max(0, e.userData.lit - dt);
     if (nights && nights.raidStep(e, dt)) continue; // 습격자는 풍향탑으로
     const u = e.userData; tmp.subVectors(player.position, e.position); const d = tmp.length(); tmp.divideScalar(d || 1);
     if (d > 450 && (!NIGHTS || !u.nightWave)) { if (u.questTag) continue; groupCenter(_c); e.position.set(_c.x + (Math.random() - .5) * 50, _c.y, _c.z + (Math.random() - .5) * 50); continue; }
@@ -857,10 +867,25 @@ syncTrials(growth, level); // 이미 넘은 진화 경계는 통과 처리(이�
 const _fwd = new T.Vector3();
 if (NIGHTS) {
   tod.setSpeed(0); eliteCd = Infinity; bossCountdown = Infinity; if (!path) path = 'flame'; for (const k in growth.trials) growth.trials[k] = true;
+  const saved = activeCampaign.id === 'long' && params.get('continue') === '1' ? readCampaignCheckpoint(store) : null;
+  const checkpoint = saved && saved.seed === parseSeed(params.get('seed')) ? saved : null;
+  if (checkpoint) {
+    const h = checkpoint.hero;
+    level = h.level; xp = h.xp; path = h.path; kills = h.kills; runTime = h.time;
+    growth = migrateGrowth(h.growth);
+    hp = Math.round(maxHpForLevel(level) * (path === 'storm' ? 1.1 : 1));
+    scaleNow = stageScale(level); camDistNow = STAGE.camDist[stage() - 1];
+  }
   document.body.classList.add('nights');
   document.title = 'Dragon Empire · 풍향탑의 세 밤';
   $('.brand h1').textContent = '풍향탑의 세 밤';
   nights = createNights({focus: (pos, pitch = .15, t = 2.6) => { camFocus = {pos: pos.clone(), pitch, t}; }, seed: parseSeed(params.get('seed')), scene, gnd, tod, camera, raiders: () => enemies.filter(e => e.userData.nightWave), stopSfx: name => audio.stop?.(name), bossPos: () => boss?.position, banner, sfx, burst, makeEnemy, removeEnemy, groundAt: ground, shake: a => { shakeAmp = Math.max(shakeAmp, a); },
+    campaign: activeCampaign.id,
+    checkpoint,
+    saveDawn: dawn => {
+      const hero = {level, xp, path, kills, time:runTime, growth};
+      if (!saveCampaignDawn(store,{...dawn,hero})) banner('원정 저장 실패','이 창을 닫기 전에 브라우저 저장 공간을 확인하세요',4);
+    },
     nightEnemies: () => enemies.filter(e => e.userData.nightWave).length,
     playerPosition: () => player.position, clearInput, canCommand: () => playing && !paused && !over && gnd.mode === 'air',
     groundStrike: (enemy, damage) => damageEnemy(enemy, damage, 0x8debec, false, true),
@@ -882,13 +907,16 @@ if (NIGHTS) {
       sfx('evolve');
     },
     hitEnemy: (e, n, source = 'tower') => {
+      if (source === 'archer') e.userData.lit = 4;
       autoHit = true;
       e.userData.defenseSource = source;
-      try { return damageEnemy(e, n, 0x9fe8ff); }
+      try { return damageEnemy(e, n, source === 'archer' ? 0xffd466 : source === 'soldier' ? 0x78e4d8 : 0x9fe8ff); }
       finally { autoHit = false; delete e.userData.defenseSource; }
     },
-    morning: () => { hp = maxHp; invuln = 2; refresh();
-      banner('아침이 밝았습니다', '착륙한 뒤 용술사 이란에게서 새 진화를 해금하세요', 3); },
+    morning: night => { hp = maxHp; invuln = 2; refresh();
+      const nextDay = night + 1;
+      const evo = nextDay === activeCampaign.unlockDays[1] ? '드레이크' : nextDay === activeCampaign.unlockDays[2] ? '웜' : '';
+      banner('아침이 밝았습니다', evo ? `오늘 이란에게서 ${evo} 진화를 배울 수 있습니다` : '착륙해 다음 습격의 예보를 확인하세요', 3); },
     end: (won, why, S) => endNights(won, why, S),
     clearNightEnemies: () => { for (const e of [...enemies]) if (e.userData.nightWave) removeEnemy(e); for (const b of enemyBolts) scene.remove(b.o); enemyBolts.length = 0; },
     crown: () => { level = MAX_LEVEL; xp = 0; refresh(); ambStage = stage(); audio.startAmbience(ambStage); startCoronation(); },
@@ -916,15 +944,47 @@ function renderSlots() {
   el.querySelectorAll('[data-slot]').forEach(b => b.onclick = () => { const n = +b.dataset.slot; if (n === SLOT) return; store.set(ACTIVE_SLOT_KEY, String(n)); location.reload(); });
   el.querySelectorAll('[data-new]').forEach(b => b.onclick = () => { if (!confirm(`슬롯 ${b.dataset.new}에서 새 해츨링으로 시작할까요? 지금 용은 슬롯 ${SLOT}에 그대로 남습니다.`)) return; store.set(ACTIVE_SLOT_KEY, b.dataset.new); location.reload(); });
 }
-if (NIGHTS) { // 세 밤 시작 화면 문구 (docs/RELEASE_ITCH.md 페이지 문안 기준)
-  $('.hero .eyebrow').textContent = '풍향탑의 세 밤';
-  $('.hero .subtitle').innerHTML = '풍향탑의 <em>세 밤</em>';
-  $('.hero .lead').textContent = '낮에는 마을 사람들과 성문을 세우세요. 밤에는 용으로 날아올라 그들의 집을 지키세요.';
+function showCheckpointLink(link, saved) {
+  link.hidden = !saved;
+  if (!saved) return;
+  const url = new URL(location.href);
+  url.searchParams.set('mode', 'nights'); url.searchParams.set('campaign', 'long');
+  url.searchParams.set('seed', String(saved.seed)); url.searchParams.set('continue', '1');
+  link.href = url.href; link.textContent = `저장된 원정 · ${saved.night}번째 낮 이어하기`;
+}
+
+function renderCampaignMenu() {
+  const long = activeCampaign.id === 'long', saved = readCampaignCheckpoint(store);
+  const continuing = long && params.get('continue') === '1' && saved && saved.seed === nights.state.seed;
+  $('.brand h1').textContent = $('.hero .eyebrow').textContent = activeCampaign.title;
+  document.title = 'Dragon Empire · ' + activeCampaign.title;
+  $('.hero .lead').textContent = long
+    ? '일곱 밤의 습격을 버티세요. 드레이크는 셋째 낮, 웜은 여섯째 낮부터 이란에게 배웁니다. 매일 아침 원정이 저장됩니다.'
+    : '세 밤 동안 마을을 지키세요. 둘째 낮부터 드레이크, 셋째 낮부터 웜을 배울 수 있습니다.';
+  $('#campaign-picker').hidden = false;
+  document.querySelector(`#campaign-picker [value="${activeCampaign.id}"]`).checked = true;
+  $('#begin').textContent = continuing ? `${saved.night}번째 낮 이어하기 ↗` : long && saved ? '새 원정 · 첫 낮 시작 ↗' : '첫 낮 시작 ↗';
+  showCheckpointLink($('#campaign-continue'), continuing ? null : saved);
+  let best = null;
+  try { best = JSON.parse(store.get(activeCampaign.bestKey)); } catch {}
+  $('#nights-best').textContent = best ? `최고 기록 · ${best.won ? activeCampaign.nights + '밤 승리' : best.night + '번째 밤'} · 풍향탑 ${best.tower}` : '';
+}
+
+if (NIGHTS) {
   $('.hero > small.note:last-of-type').textContent = RELEASE?.platform === 'windows'
     ? '키보드·마우스 · F11 전체 화면'
     : 'PC 키보드·마우스 권장 · 모바일은 실험 중';
-  $('#slots').hidden = true; $('#begin').innerHTML = '첫 낮 시작 <span>↗</span>'; $('#explore-link').hidden = !!RELEASE; $('#nights-btn').hidden = true;
-  try { const b = JSON.parse(store.get('dragonEmpireNightsBest') || 'null'); if (b) $('#nights-best').textContent = '최고 기록 · ' + (b.won ? '세 밤 승리' : b.night + '번째 밤') + ' · 풍향탑 ' + b.tower; } catch {} }
+  $('#slots').hidden = true; $('#explore-link').hidden = !!RELEASE; $('#nights-btn').hidden = true;
+  renderCampaignMenu();
+  $('#campaign-picker').onchange = event => {
+    const id = event.target.value;
+    const url = new URL(location.href);
+    url.searchParams.set('campaign', id); url.searchParams.delete('continue');
+    if (params.get('continue') === '1') { location.assign(url); return; }
+    activeCampaign = campaignFor(id); nights.selectCampaign(id);
+    history.replaceState(null, '', url); renderCampaignMenu(); refresh();
+  };
+}
 else { renderSlots(); $('#nights-btn').onclick = () => { location.href = '?mode=nights'; }; }
 
 // 첫 무리 2개를 시작 방향(-Z) 앞에 배치

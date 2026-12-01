@@ -5,9 +5,12 @@
 import * as T from './vendor/three.module.js';
 import {PAD, ZONE} from './ground.js';
 import {createFortify} from './fortify.js';
+import {createDispatch, orderDispatch, routeFee, finishDispatch, snagKnight, createDispatchScene, showDispatchOrders} from './village-dispatch.js';
 import {createBase, BUILD, costText} from './base.js';
 import {createArmy, primaryGuardCount} from './army.js';
 import {createWindDefense} from './wind-defense.js';
+import {campaignFor, EXPEDITION, unlockDay} from './campaign.js';
+import {TACTICS} from './defense-tactics.js';
 
 export const NIGHTS_TOTAL = 3;
 export const BUILD_COINS = {house: [4, 6], barracks: [6, 8], gate: [5, 8], tower: [6, 8]};
@@ -28,6 +31,7 @@ const DRAGON_BRANCHES = [
     {id: 'reach', cost: 5, name: '넓은 숨결', desc: '스킬 범위 25% 증가'},
     {id: 'breath', requires: 'reach', night: 2, cost: 6, name: '잿불 심장', desc: '브레스와 브레스 기반 스킬 피해 20% 증가'},
   ]},
+  ...TACTICS,
 ];
 const DRAGON_SHOP = DRAGON_BRANCHES.flatMap(branch => branch.nodes);
 const NIGHT_LESSON = [
@@ -72,10 +76,12 @@ export const WAVE_SCRIPT = {
   2: [['A', 6, 0, 0, 0], ['B', 5, 0, 1, 0], ['A', 4, 3, 0, 0], ['B', 4, 3, 1, 0], ['A', 5, 2, 0, 1, 'rush']],
   3: [['A', 7, 0, 1, 0], ['B', 4, 4, 0, 0], ['A', 6, 3, 0, 0], ['B', 4, 3, 1, 1], ['A', 5, 3, 0, 0], ['B', 6, 3, 0, 1]],
 };
-export function buildWaves({night, runSeed, dirs}) {
+export function buildWaves({night, runSeed, dirs, campaign = 'quick'}) {
   const r = rngFor(runSeed, night, 'pattern'), swap = night > 1 && r() < .5; // 1밤은 고정(지상은 A만), 2·3밤은 A/B 배정만 시드 무작위
   const A = dirs[swap ? 1 : 0], B = dirs[swap ? 0 : 1];
-  const waves = (WAVE_SCRIPT[night] || WAVE_SCRIPT[3]).map(([ab, moth, knight, rider, siege, mod], index) => ({index, dir: (ab === 'A' ? A : B).id, moth, knight, rider, siege,
+  const chapter = campaign === 'long' ? EXPEDITION[night - 1] : null;
+  const script = chapter?.waves ?? WAVE_SCRIPT[chapter?.rank ?? night] ?? WAVE_SCRIPT[3];
+  const waves = script.map(([ab, moth, knight, rider, siege, mod], index) => ({index, dir: (ab === 'A' ? A : B).id, moth, knight, rider, siege,
     count: moth + knight + rider + siege, hunters: rider, speedMultiplier: mod === 'rush' ? RUSH_SPEED : 1, modifier: mod || null}));
   return {version: WAVES_VERSION, seed: runSeed >>> 0, pattern: 'script', waves};
 }
@@ -102,8 +108,18 @@ export function angleDiff(a, b) { let d = a - b; while (d > Math.PI) d -= 2 * Ma
 export function createNights(ctx) {
   const {scene, gnd, tod} = ctx, towerPos = gnd.positions.tower.clone(), v = new T.Vector3();
   const runSeed = (ctx.seed ?? Math.floor(Math.random() * 0x100000000)) >>> 0;
+  const route = campaignFor(ctx.campaign);
   const S = {phase: 'day', night: 1, t: DAY_SEC, towerHp: TOWER_START, dirs: forecast(rngFor(runSeed, 1, 'forecast')), shields: {}, waveI: 0, waveT: 0, raiders: 0, over: false, crafted: 0, best: null, seed: runSeed, plan: null, assault: null, gates: {}, dragonKills: 0, coins: 0, upgrades: {},
+    campaign: route.id, totalNights: route.nights,
     stats: {minTower: TOWER_START, blocked: 0, raidHits: 0, intercepted: 0, impacts: 0, crafted: []}}; // 플레이테스트 기록용 (PLAYTEST_KIT.md)
+  const rank = () => S.campaign === 'long' ? EXPEDITION[S.night - 1].rank : S.night;
+  const planForDay = () => buildWaves({night: S.night, runSeed, dirs: S.dirs, campaign: S.campaign});
+  function selectCampaign(id) {
+    if (S.phase !== 'day' || S.night !== 1) return;
+    const selected = campaignFor(id);
+    S.campaign = selected.id; S.totalNights = selected.nights;
+    S.plan = planForDay(); showForecast();
+  }
   console.info(`[세 밤] seed=${runSeed} waves v${WAVES_VERSION}`);
   // 탑 HP 바
   const bar = document.createElement('div'); bar.id = 'towerbar'; bar.innerHTML = '<b>풍향탑</b><i><span></span></i><small></small>'; document.getElementById('hud').appendChild(bar);
@@ -117,10 +133,15 @@ export function createNights(ctx) {
   strikeButton.textContent = 'X · 바람 강타'; strikeButton.onclick = () => windStrike();
   document.getElementById('hud').appendChild(strikeButton);
   const fort = createFortify({scene, groundAt: ctx.groundAt, towerPos, radius: SHIELD_R, segments: SHIELD_CHARGES, burst: ctx.burst, sfx: ctx.sfx});
-  const base = createBase({scene, groundAt: ctx.groundAt, towerPos, DIRS, burst: ctx.burst, sfx: ctx.sfx, hitEnemy: ctx.hitEnemy});
-  const army = createArmy({scene, groundAt: ctx.groundAt, towerPos, hitEnemy: ctx.hitEnemy, launchArrow: base.launchArrow, burst: ctx.burst, sfx: ctx.sfx});
+  const base = createBase({scene, groundAt: ctx.groundAt, towerPos, DIRS, burst: ctx.burst, sfx: ctx.sfx,
+    hitEnemy:(enemy, amount, source) => {
+      if (source === 'archer') army.tally.arrows++;
+      return ctx.hitEnemy(enemy, amount, source);
+    }});
+  const dispatchScene = createDispatchScene(scene, base, ctx.groundAt);
+  const army = createArmy({scene, camera:ctx.camera, groundAt: ctx.groundAt, towerPos, hitEnemy: ctx.hitEnemy, launchArrow: base.launchArrow, burst: ctx.burst, sfx: ctx.sfx, upgrades:()=>S.upgrades, dragon:ctx.playerPosition});
   const wind = createWindDefense({scene, camera:ctx.camera, towerPos, groundAt:ctx.groundAt, playerPosition:ctx.playerPosition,
-    targets:ctx.raiders, damage:ctx.groundStrike, pulse:ctx.pulse, banner:ctx.banner, sfx:ctx.sfx, burst:ctx.burst, shake:ctx.shake});
+    upgrades:()=>S.upgrades, targets:ctx.raiders, damage:ctx.groundStrike, pulse:ctx.pulse, banner:ctx.banner, sfx:ctx.sfx, burst:ctx.burst, shake:ctx.shake});
   const windStrike = () => S.phase === 'night' && !S.over && ctx.canCommand() && wind.strike();
   base.build('house_1', true); // 세라의 집: 시작부터 주민 2 (§3.1)
   const keeper = gnd.makePerson(0x294c64, 0xd9af87, 0x293334, 'dragon-keeper');
@@ -167,12 +188,26 @@ export function createNights(ctx) {
   let dawnTime = 0;
   const nightKillsBy = {dragon: 0, soldier: 0, tower: 0, archer: 0};
   let towerAtDusk = TOWER_START;
+  const fieldReport = document.createElement('div');
+  fieldReport.id = 'field-report'; fieldReport.hidden = true; bar.querySelector('small').after(fieldReport);
+  function reportArmy(battle) {
+    fieldReport.hidden = !battle || (!army.soldiers.length && !archerCount);
+    if (fieldReport.hidden) return;
+    const text = [army.soldiers.length && `창병 저지 ${army.tally.braces}회`, archerCount && `궁수 명중 ${army.tally.arrows}발`].filter(Boolean).join(' · ');
+    if (fieldReport.textContent !== text) fieldReport.textContent = text;
+  }
   function showDawn(income, restored) {
     const [tower, rewards] = dawn.querySelectorAll('p');
     const fallen = army.soldiers.length - army.alive;
     dawn.querySelector('strong').textContent = `${S.night - 1}번째 밤을 버텼습니다`;
     tower.textContent = `풍향탑 ${Math.ceil(towerAtDusk)} → ${Math.ceil(S.towerHp)} · 처치 용 ${nightKillsBy.dragon} / 망루 ${nightKillsBy.tower} / 창병 ${nightKillsBy.soldier} / 궁수 ${nightKillsBy.archer}`;
+    if (army.tally.braces || army.tally.arrows) tower.append(` · 창병 저지 ${army.tally.braces}회 · 궁수 명중 ${army.tally.arrows}발`);
     rewards.textContent = [`수입 금화 ${DEFENSE_REWARD + S.workers} (방어 보상 ${DEFENSE_REWARD} + 일꾼 ${S.workers})` + (Object.keys(income).length ? ' · ' + costText(income) : ''), restored && '성문 복구 ' + restored, fallen && '병사 복귀 ' + fallen].filter(Boolean).join(' · ');
+    const duty = S.dispatch;
+    if (duty?.destination) {
+      const road = duty.routes.find(r => r.id === duty.destination).name;
+      rewards.append(duty.order === 'convoy' ? ` · ${road} 수레가 피란민을 옮겼습니다` : ` · ${road} 공병대가 기사 ${2-duty.cords}명을 저지했습니다`);
+    }
     dawnTime = 6;
     dawn.hidden = false;
   }
@@ -195,6 +230,7 @@ export function createNights(ctx) {
       if (!on) { let dx = x - W / 2, dy = y - H / 2; if (behind) { dx = -dx; dy = -dy; } const k = Math.min((W / 2 - m) / Math.abs(dx || 1e-3), (H / 2 - (dy < 0 ? mt : m)) / Math.abs(dy || 1e-3)); x = W / 2 + dx * k; y = H / 2 + dy * k; el.style.transform = `translate(${x}px,${y}px) rotate(${Math.atan2(dy, dx)}rad)`; el.className = 'edge' + (e.userData.assault ? ' as' : ''); }
       else { el.style.transform = `translate(${x}px,${y}px)`; el.className = 'on' + (e.userData.assault ? ' as' : ''); }
       el.classList.toggle('ground-raid', !!e.userData.raid?.ground);
+      el.classList.toggle('lit-target', e.userData.lit > 0);
       el.style.display = 'block';
     });
   }
@@ -231,11 +267,18 @@ export function createNights(ctx) {
   const dirVec = a => v.set(Math.sin(a), 0, -Math.cos(a)); // 북=-Z, 동=+X (Codex 리뷰로 동서 반전 수정)
 
   // 낮: 재료 재배치
-  function startDay() {
+  function saveDawn() {
+    if (S.campaign !== 'long') return;
+    ctx.saveDawn?.({seed:runSeed, night:S.night, coins:S.coins, towerHp:S.towerHp,
+      upgrades:S.upgrades, stats:S.stats, bag:gnd.world.bag, collected:gnd.world.collected,
+      pads:Object.fromEntries(base.pads.map(p => [p.id,p.level])), archerCount, archerTrained});
+  }
+  function startDay(restored = false) {
+    if (!restored) S.archerFront = '';
     S.phase = 'day'; S.dayCue = true; S.t = 0; S.crafted = 0; S.dirs = forecast(rngFor(runSeed, S.night, 'forecast')); showOmens();
     tod.setHour(12);
     // 아침 수입: 풍향탑 방어 보상 + 일꾼당 금화 1 + 용 기여 처치 6당 파편 1(상한 3)
-    if (S.night > 1) { const w = S.workers || 0, got = {}, sh = Math.min(3, Math.floor((S.dragonKills || 0) / 6)); if (sh) got.shard = sh;
+    if (S.night > 1 && !restored) { const w = S.workers || 0, got = {}, sh = Math.min(3, Math.floor((S.dragonKills || 0) / 6)); if (sh) got.shard = sh;
       for (const [k, n] of Object.entries(got)) gnd.world.bag[k] = (gnd.world.bag[k] || 0) + n;
       S.coins += DEFENSE_REWARD + w;
       showDawn(got, Object.values(S.gates).filter(g => g.hp < g.max).length);
@@ -244,32 +287,43 @@ export function createNights(ctx) {
     // 성문은 아침마다 무료 복구, 병사는 전원 복귀
     for (const p of base.pads) if (p.type === 'gate' && p.level) { const m = base.info(p).hp; S.gates[p.dir.id] = {hp: m, max: m}; fort.buildWall(p.dir, .3, 6); base.gateState(p.dir.id, 1); }
     refreshPeople(); army.morning();
-    S.plan = buildWaves({night: S.night, runSeed, dirs: S.dirs}); showForecast();
+    S.plan = planForDay(); showForecast();
     const tt = forecastTotals(S.plan), gk = Object.entries(tt).filter(([, o]) => o.knight + o.siege).map(([id]) => DIRS.find(d => d.id === id).name);
+    S.dispatch = createDispatch(S.night, S.dirs, tt);
+    dispatchScene.reset(); dispatchScene.sync(S.dispatch, 'day');
     ctx.banner(`${S.night}번째 낮`, `오늘 밤 ${S.dirs.map(d => d.name).join('·')}${gk.length ? ' — 걸어오는 기사: ' + gk.join('·') : ''}`, 3.8);
     setBar();
-    const bx = towerPos.x - ZONE.x, bz = towerPos.z - ZONE.z, ITEMS = S.night === 1 ? DAY_ITEMS : DAY_ITEMS_LATER;
-    let k = 0; const total = ITEMS.reduce((a, [, n]) => a + n, 0);
-    const starter = {branch0: [-1, 33], branch1: [-4, 26], stone0: [3, 31]};
-    for (const [type, n] of ITEMS) for (let i = 0; i < n; i++, k++) {
-      const a = k / total * Math.PI * 2 + S.night + .2, r = 40 + (k % 3) * 8;
-      const [x, z] = (S.night === 1 && starter[type + i]) || [Math.sin(a) * r, -Math.cos(a) * r];
-      gnd.addGather(`n${S.night}_${type}${i}`, type, bx + x, bz + z);
-    }
+    if (restored) for (let day = 1; day < S.night; day++) placeResources(day);
+    placeResources(S.night);
+    if (S.night > 1 && !restored) saveDawn();
     ctx.onPhase?.('day');
     if (S.night === 1) { TU.bag0 = bagSum(); tutorStep(canCraft() ? 3 : 1); } else tutorStep(99);
   }
+  function placeResources(day) {
+    const bx = towerPos.x - ZONE.x, bz = towerPos.z - ZONE.z, ITEMS = day === 1 ? DAY_ITEMS : DAY_ITEMS_LATER;
+    let k = 0; const total = ITEMS.reduce((a, [, n]) => a + n, 0);
+    const starter = {branch0: [-1, 33], branch1: [-4, 26], stone0: [3, 31]};
+    for (const [type, n] of ITEMS) for (let i = 0; i < n; i++, k++) {
+      const a = k / total * Math.PI * 2 + day + .2, r = 40 + (k % 3) * 8;
+      const [x, z] = (day === 1 && starter[type + i]) || [Math.sin(a) * r, -Math.cos(a) * r];
+      gnd.addGather(`n${day}_${type}${i}`, type, bx + x, bz + z);
+    }
+  }
   function startNight() {
+    dispatchScene.sync(S.dispatch, 'dusk');
     S.rallyUsed = false;
     dawn.hidden = true;
     menu.hidden = true;
     towerAtDusk = S.towerHp;
     nightKillsBy.dragon = nightKillsBy.soldier = nightKillsBy.tower = nightKillsBy.archer = 0;
+    army.tally.braces = army.tally.arrows = 0;
     S.phase = 'dusk'; S.t = 2.2; tod.setHour(19); ctx.banner(`${S.night}번째 밤`, `${S.dirs.map(d => d.name).join('·')}에서 등불 군단이 온다`, 2.4); ctx.sfx?.('dusk');
     if (S.night === 1) tutorStep(6);
     const [primary, secondary] = groundFronts();
     army.deploy(primary || S.dirs[0], secondary, S.gates);
-    army.deployArchers(S.dirs);
+    const totals = forecastTotals(S.plan);
+    const airCount = dir => (totals[dir.id]?.moth || 0) + (totals[dir.id]?.rider || 0);
+    army.deployArchers([...S.dirs].sort((a,b) => airCount(b) - airCount(a)), S.archerFront);
     wind.deploy(S.dirs);
     fc.hidden = true;
     S.retry = 0; // 실제 변신·이륙은 update의 dusk 단계에서 게임 시간으로 재시도
@@ -279,17 +333,18 @@ export function createNights(ctx) {
     const threat = dir => (totals[dir.id]?.knight || 0) + 2 * (totals[dir.id]?.siege || 0);
     return S.dirs.filter(dir => threat(dir) > 0).sort((a, b) => threat(b) - threat(a));
   }
-  function beginWaves() { if (S.night === 1) tutorStep(7); S.phase = 'night'; tod.setHour(22); S.waveI = 0; S.waveT = 1.5; S.raiders = 0; S.plan = S.plan || buildWaves({night: S.night, runSeed, dirs: S.dirs}); S.spawnRng = rngFor(runSeed, S.night, 'spawn'); ctx.onPhase?.('night'); }
+  function beginWaves() { if (S.night === 1) tutorStep(7); S.phase = 'night'; tod.setHour(22); S.waveI = 0; S.waveT = 1.5; S.raiders = 0; S.plan ??= planForDay(); S.spawnRng = rngFor(runSeed, S.night, 'spawn'); ctx.onPhase?.('night'); }
   function spawnWave() {
-    const plan = NIGHT_PLAN(S.night), w = S.plan.waves[S.waveI], d = DIRS.find(x => x.id === w.dir), base = dirVec(d.a).clone(), rnd = S.spawnRng;
-    const HPN = k => ENEMY_HP[k][Math.min(2, S.night - 1)];
+    const stage = rank();
+    const plan = NIGHT_PLAN(stage), w = S.plan.waves[S.waveI], d = DIRS.find(x => x.id === w.dir), base = dirVec(d.a).clone(), rnd = S.spawnRng;
+    const HPN = k => ENEMY_HP[k][stage - 1];
     const air = w.moth + w.rider;
     for (let i = 0; i < air; i++) {
       const hunter = i < w.rider, side = (i - air / 2) * 18;
       const p = towerPos.clone().addScaledVector(base, 320 + rnd() * 40).add(v.set(-base.z * side, 0, base.x * side));
       p.y = ctx.groundAt(p.x, p.z) + (hunter ? 60 + rnd() * 20 : 25 + rnd() * 15);
       const kind = hunter ? 'rider' : 'moth';
-      const e = ctx.makeEnemy(p.x, p.y, p.z, kind, AIR_GROWTH[kind][S.night - 1]);
+      const e = ctx.makeEnemy(p.x, p.y, p.z, kind, AIR_GROWTH[kind][stage - 1]);
       e.userData.hp = e.userData.maxHp = HPN(kind);
       if (!hunter) { e.userData.raid = {dir: d, speed: plan.speed * w.speedMultiplier * (.9 + rnd() * .2)}; S.raiders++; const orb = new T.Mesh(raidOrbGeo, raidOrbMat); orb.position.y = 3.2 / Math.max(.5, e.scale.y); orb.scale.setScalar(1 / Math.max(.5, e.scale.y)); e.add(orb); }
       e.userData.nightWave = true;
@@ -308,7 +363,7 @@ export function createNights(ctx) {
   const roadPt = (a, r, lane) => { const x = towerPos.x + Math.sin(a) * r + Math.cos(a) * lane, z = towerPos.z - Math.cos(a) * r + Math.sin(a) * lane; return new T.Vector3(x, ctx.groundAt(x, z), z); };
   function spawnKnight(d, siege, lane, hp, marchDelay) {
     const p = roadPt(d.a, KNIGHT.spawnR + S.spawnRng() * 6, lane), e = ctx.makeEnemy(p.x, p.y + 3, p.z, 'knight'), u = e.userData;
-    e.scale.multiplyScalar((siege ? KNIGHT.siegeSize : KNIGHT.size) * (1.05 + S.night * .05) / (u.grow || 1)); e.updateMatrixWorld(true);
+    e.scale.multiplyScalar((siege ? KNIGHT.siegeSize : KNIGHT.size) * (1.05 + rank() * .05) / (u.grow || 1)); e.updateMatrixWorld(true);
     const box = new T.Box3().setFromObject(e); u.foot = e.position.y - box.min.y; u.radius = Math.max(1, (box.max.x - box.min.x) * .35);
     if (siege) e.traverse(o => { if (o.isMesh && o.material) { o.material = o.material.clone(); o.material.emissive?.set(0x7a1a10); } });
     u.hp = u.maxHp = hp; u.nightWave = true; u.raid = {dir: d, ground: true, siege, lane, marchDelay, cd: 0, walk: S.spawnRng() * 6};
@@ -317,9 +372,16 @@ export function createNights(ctx) {
     S.raiders++;
   }
   function knightStep(e, r, dt) {
+    if (r.braceCd > 0) r.braceCd -= dt;
     if (r.stagger > 0) { r.stagger -= dt; return; }
     if (r.marchDelay > 0) { r.marchDelay -= dt; return; }
     const u = e.userData, a = r.dir.a, dist = Math.hypot(e.position.x - towerPos.x, e.position.z - towerPos.z), gate = S.gates[r.dir.id];
+    if (snagKnight(S.dispatch, r, dist)) {
+      dispatchScene.used(S.dispatch.cords);
+      ctx.burst(e.position, 0xffb267, 15, 5, .8); ctx.sfx?.('wood_break', e.position);
+      ctx.banner(`${r.dir.name} 발목줄 발동`, `기사 3초 정지 · 남은 줄 ${S.dispatch.cords}개`, 1.4);
+      return;
+    }
     r.cd -= dt;
     // 대상: 4m 안 병사 → 성문(HP>0, 성문 앞 도착) → 탑
     let foe = null, nearestSoldier = 4 + u.radius;
@@ -377,7 +439,7 @@ export function createNights(ctx) {
   }
   function onKill(e) { tutorKill(); if (S.phase === 'night' && e.userData.nightWave) nightKillsBy[e.userData.defenseSource || 'dragon']++; if (e.userData.raid) { S.raiders--; S.nightKills = (S.nightKills || 0) + 1; } if (e.userData.nightWave && e.userData.dragonHit) S.dragonKills += (e.userData.kind === 'rider' || e.userData.raid?.siege) ? 2 : 1; if (e.userData.assault && S.assault) { S.stats.intercepted++; } if (e.userData.assault && S.assault) onAssaultEvent(assaultResolve(S.assault, e.userData.assault.id, 'intercepted')); }
   function lose(why, cause) { if (S.over) return; S.over = true; S.lossCause = cause; wind.reset(); ctx.stopSfx?.('assault_warn'); setWarn(false); ctx.end(false, why, S); }
-  function win() { if (S.over) return; S.over = true; ctx.stopSfx?.('assault_warn'); setWarn(false); ctx.end(true, `${NIGHTS_TOTAL}번째 밤까지 풍향탑을 지켰습니다`, S); }
+  function win() { if (S.over) return; S.over = true; ctx.stopSfx?.('assault_warn'); setWarn(false); ctx.end(true, `${S.totalNights}번째 밤까지 풍향탑을 지켰습니다`, S); }
 
   // 작업대·풍향탑 상호작용 (ground.js onInteract 훅)
   function onInteract(kind) {
@@ -386,7 +448,7 @@ export function createNights(ctx) {
     if (kind === 'tower') { openCraft(); return true; }
     return false;
   }
-  function promptFor(kind) { if (S.phase !== 'day') return null; if (kind === 'bench') return 'E — 용술사 이란 · 용 강화'; if (kind === 'sera') return 'E — 마을 상인 세라 · 재료 판매'; if (kind === 'tower') return `E — 풍향탑 (수리 · 밤을 맞이한다) ${Math.ceil(S.towerHp)}/${TOWER_MAX}`; return null; }
+  function promptFor(kind) { if (S.phase !== 'day') return null; if (kind === 'bench') return 'E — 용술사 이란 · 용 강화'; if (kind === 'sera') return 'E — 마을 상인 세라 · 일감과 거래'; if (kind === 'tower') return `E — 풍향탑 (수리 · 밤을 맞이한다) ${Math.ceil(S.towerHp)}/${TOWER_MAX}`; return null; }
   // 제작 메뉴 (간단한 버튼 패널)
   const menu = document.createElement('div'); menu.id = 'craftmenu'; menu.hidden = true; document.body.appendChild(menu);
   menu.tabIndex = -1;
@@ -399,14 +461,18 @@ export function createNights(ctx) {
   }
   function upgradeStatus(item) {
     if (S.upgrades[item.id]) return '습득 완료';
-    if (S.night < (item.night || 1)) return `${item.night}번째 낮 해금`;
+    const day = unlockDay(S.campaign, item.night);
+    if (S.night < day) return `${day}번째 낮 해금`;
     if (item.requires && !S.upgrades[item.requires]) return DRAGON_SHOP.find(node => node.id === item.requires).name + ' 필요';
     if (S.coins < item.cost) return `금화 ${item.cost} · 부족`;
     return '';
   }
+  let viewingTactics = false;
   function renderSkillTree() {
+    const branches = DRAGON_BRANCHES.filter(branch => TACTICS.includes(branch) === viewingTactics);
     return '<div class="tree-title"><b>용술사 이란</b><span>금화 ' + S.coins + '</span></div>' +
-      '<div class="dragon-tree">' + DRAGON_BRANCHES.map(branch => `<section class="tree-branch"><h3><i aria-hidden="true">${branch.icon}</i>${branch.name}</h3>` +
+      `<div class="tree-tabs"><button type="button" data-book="growth" aria-pressed="${!viewingTactics}">진화와 기본기</button><button type="button" data-book="tactics" aria-pressed="${viewingTactics}">전술 교본</button></div>` +
+      '<div class="dragon-tree">' + branches.map(branch => `<section class="tree-branch"><h3><i aria-hidden="true">${branch.icon}</i>${branch.name}</h3>` +
         branch.nodes.map(item => {
           const reason = upgradeStatus(item);
           return `<button data-upgrade="${item.id}" data-owned="${!!S.upgrades[item.id]}" ${reason ? 'disabled' : ''}><strong>${item.name}</strong><small>${item.desc}</small><em>${reason || '금화 ' + item.cost}</em></button>`;
@@ -423,6 +489,11 @@ export function createNights(ctx) {
       : renderSkillTree();
     menu.insertAdjacentHTML('beforeend', '<button data-x>닫기</button>');
     if (!merchant) menu.querySelector('.tree-title').append(menu.querySelector('[data-x]'));
+    for (const book of menu.querySelectorAll('[data-book]')) book.onclick = () => {
+      viewingTactics = book.dataset.book === 'tactics';
+      openShop(kind);
+      menu.querySelector('[data-book][aria-pressed="true"]').focus({preventScroll:true});
+    };
     if (merchant) {
       const groundDir = S.dirs.find(d => {
         const threat = forecastTotals(S.plan)[d.id];
@@ -449,7 +520,8 @@ export function createNights(ctx) {
         recruit.type = 'button'; recruit.dataset.archer = 'hire';
         recruit.textContent = `대공 궁수 편성 · ${price ? `금화 ${price}` : '무료'}`;
         const detail = document.createElement('small');
-        detail.textContent = `창병 ${army.soldiers.length}명 / 궁수 ${archerCount}명 · 창병 한 명이 공중 요격을 맡습니다`;
+        const warning = army.soldiers.length <= 2 && groundDir ? ` · ${groundDir.name}쪽 기사에 대비해 성문이나 용의 지원을 남겨 두세요` : '';
+        detail.textContent = `창병 ${army.soldiers.length}명 / 궁수 ${archerCount}명 · 창병 한 명이 공중 요격으로 전환${warning}`;
         recruit.append(detail);
         recruit.disabled = archerCount >= Math.floor(count / 2) || S.coins < price;
         recruit.onclick = () => {
@@ -466,9 +538,36 @@ export function createNights(ctx) {
             archerCount--; refreshPeople(); setBar(); ctx.sfx?.('ui_click'); openShop(kind);
           };
           menu.querySelector('[data-x]').before(returnToSpear);
+          const orders = document.createElement('fieldset');
+          orders.className = 'archer-orders';
+          const legend = document.createElement('legend');
+          legend.textContent = '궁수 배치 · 집중하면 그 길로 28m 전진';
+          orders.append(legend);
+          const totals = forecastTotals(S.plan);
+          for (const dir of [null,...S.dirs]) {
+            const button = document.createElement('button'), id = dir?.id || '';
+            button.type = 'button'; button.dataset.front = id;
+            button.textContent = dir ? `${dir.name} · 공중 ${(totals[id]?.moth || 0) + (totals[id]?.rider || 0)}` : '자동 배치';
+            button.setAttribute('aria-pressed', String((S.archerFront || '') === id));
+            button.onclick = () => {
+              if (S.phase !== 'day') return;
+              S.archerFront = id;
+              for (const choice of orders.querySelectorAll('button')) choice.setAttribute('aria-pressed', String(choice === button));
+              ctx.sfx?.('ui_click');
+            };
+            orders.append(button);
+          }
+          menu.querySelector('[data-x]').before(orders);
         }
       }
     }
+    if (merchant) showDispatchOrders(menu, S.dispatch, id => {
+      if (S.phase !== 'day' || gnd.mode !== 'human' || !orderDispatch(S.dispatch,id)) return;
+      menu.hidden = true; dispatchScene.sync(S.dispatch,S.phase);
+      const instructions = id === 'convoy' ? '기사가 적은 길의 초록 신호등에서 수레를 보내세요' : '기사가 오는 길의 주황 신호등에서 줄을 설치하세요';
+      ctx.banner(id === 'convoy' ? '수레 출발 대기' : '공병대 출발',instructions,3);
+      if (TU.step === 1 || TU.step === 2) tutor(instructions);
+    });
     showMenu(merchant ? '마을 상인 세라' : '용술사 이란');
     menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
     const sell = menu.querySelector('[data-sell]');
@@ -515,6 +614,12 @@ export function createNights(ctx) {
     };
     menu.querySelector('[data-x]').onclick = () => { menu.hidden = true; };
     const launch = menu.querySelector('[data-night]');
+    if (S.dispatch.order && !S.dispatch.destination) {
+      const notice = document.createElement('p');
+      notice.className = 'tower-prep-warning';
+      notice.textContent = '세라의 일감이 남았습니다. 지금 밤을 시작하면 오늘의 의뢰비를 받을 수 없습니다.';
+      launch.before(notice);
+    }
     const groundThreats = groundFronts();
     const exposed = groundThreats.filter(dir => !(S.gates[dir.id]?.hp > 0)).map(dir => dir.name);
     launch.querySelector('small').textContent = groundThreats.length && !army.soldiers.length
@@ -523,7 +628,8 @@ export function createNights(ctx) {
       ? `${exposed.join('·')}에 성문이 없습니다 · 지금 출전할 수 있습니다`
       : '해질녘에 용으로 변신해 이륙합니다';
     const briefing = document.createElement('p');
-    const [title, lesson] = NIGHT_LESSON[S.night - 1];
+    const chapter = S.campaign === 'long' ? EXPEDITION[S.night - 1] : null;
+    const [title, lesson] = chapter ? [chapter.title, chapter.lesson] : NIGHT_LESSON[S.night - 1];
     briefing.textContent = title + ' · ' + lesson;
     launch.before(briefing);
     if (S.night === 1) {
@@ -558,9 +664,10 @@ export function createNights(ctx) {
       repairHint.textContent = S.coins < repairPrice ? '탑이 크게 손상됐습니다. 세라에게 재료를 팔면 수리비를 마련할 수 있습니다.' : '탑이 크게 손상됐습니다. 밤이 오기 전에 수리할 수 있습니다.';
       launch.before(repairHint);
     }
-    if (S.night > 1 && !S.upgrades[S.night === 2 ? 'drake' : 'wyrm']) {
+    const nextEvolution = !S.upgrades.drake ? 'drake' : !S.upgrades.wyrm ? 'wyrm' : null;
+    if (nextEvolution && S.night >= unlockDay(S.campaign, nextEvolution === 'drake' ? 2 : 3)) {
       const evolution = document.createElement('p');
-      evolution.textContent = `이번 낮에 용술사 이란에게서 ${S.night === 2 ? '드레이크' : '웜'} 진화를 해금할 수 있습니다.`;
+      evolution.textContent = `이번 낮에 용술사 이란에게서 ${nextEvolution === 'drake' ? '드레이크' : '웜'} 진화를 해금할 수 있습니다.`;
       launch.before(evolution);
     }
     launch.onclick = () => { menu.hidden = true; if (S.phase === 'day') startNight(); };
@@ -568,15 +675,32 @@ export function createNights(ctx) {
 
   // ── 건설 자리: 걸어가서 E로 짓기 / 올리기 ──
   for (const p of base.pads) gnd.addInteract({id: 'pad_' + p.id, pos: p.pos,
-    get label() { if (S.phase !== 'day') return BUILD[p.type].name; const nx = base.next(p), nm = BUILD[p.type].name + (p.dir ? ' · ' + p.dir.name : '');
+    get label() { if (S.phase !== 'day') return BUILD[p.type].name;
+      const route = pendingRoute(p);
+      if (route) return `E — ${route.name} · ${S.dispatch.order === 'convoy' ? '수레 출발 신호' : '발목줄 설치'} · 금화 +${routeFee(S.dispatch, route)}`;
+      const nx = base.next(p), nm = BUILD[p.type].name + (p.dir ? ' · ' + p.dir.name : '');
       if (!nx) return nm + ' (최고 단계)'; return `E — ${nm} ${p.level ? '강화' : '짓기'} (금화 ${BUILD_COINS[p.type][p.level]}) · ${nx.desc}`; },
-    onUse() { tryBuild(p); }});
+    onUse() { if (!dispatchAt(p)) tryBuild(p); }});
+  function pendingRoute(p) {
+    const d = S.dispatch;
+    return p.type === 'gate' && d?.order && !d.destination && d.routes.find(route => route.id === p.dir.id);
+  }
+  function dispatchAt(p) {
+    if (S.phase !== 'day' || gnd.mode !== 'human' || !pendingRoute(p) || !finishDispatch(S.dispatch,p.dir.id)) return false;
+    const d = S.dispatch;
+    S.coins += d.coins; setBar();
+    dispatchScene.sync(d,S.phase); dispatchScene.resolved(d,p);
+    ctx.sfx?.(d.order === 'convoy' ? 'day_start' : 'hammer', p.pos);
+    ctx.banner(d.order === 'convoy' ? '피란 수레 출발' : '공병 작업 완료', `${p.dir.name} · 금화 +${d.coins}`, 2.4);
+    if (S.night === 1 && TU.step <= 2) tutorStep(3);
+    return true;
+  }
   function tryBuild(p) {
     if (S.phase !== 'day') { ctx.banner('밤에는 지을 수 없습니다', '', 1); return; }
     if (p.busy) return; const nx = base.next(p), nm = BUILD[p.type].name + (p.dir ? ' · ' + p.dir.name : '');
     if (!nx) { ctx.banner(nm, '이미 최고 단계입니다', 1.2); return; }
     const price = BUILD_COINS[p.type][p.level];
-    if (S.coins < price) { ctx.banner('금화가 부족합니다', '세라에게 재료를 팔아 금화를 받으세요', 1.8); return; }
+    if (S.coins < price) { ctx.banner('금화가 부족합니다', S.dispatch.destination ? '세라에게 남은 재료를 팔 수 있습니다' : '세라에게 마을 일감을 받거나 재료를 팔아 보세요', 1.8); return; }
     S.coins -= price;
     setBar();
     p.busy = true;
@@ -603,7 +727,7 @@ export function createNights(ctx) {
   function tutorStep(step) {
     if (S.night !== 1) { TU.step = 99; tutorOff(); return; }
     TU.step = step;
-    if (step === 1) tutor(`<b>${K.move} · ${K.look}</b>표시된 나무 앞에서 <kbd>${K.use}</kbd>`);
+    if (step === 1) tutor(`<b>세라에게 오늘 마을의 일을 물어보세요</b>${K.move} · ‘상인 세라’ 명패 앞에서 <kbd>${K.use}</kbd> · 나무를 베어 팔아도 됩니다`);
     else if (step === 2) tutor(`<b>원목을 세라에게 팔아 금화를 받으세요</b>성문 금화 5 · 막사 금화 6`);
     else if (step === 3) tutor(`<b>탑 둘레 금빛 원으로 가서 <kbd>${K.use}</kbd></b>빨간 깃발 집(주민) · 초록 깃발 막사(주민→병사) · 노란 깃발 성문 · 파란 깃발 망루`);
     else if (step === 4) tutor(`<b>더 지어도 되고, 준비되면</b>풍향탑에서 <kbd>${K.use}</kbd> → 밤을 맞이한다 (낮은 시간 제한 없음)`);
@@ -624,10 +748,12 @@ export function createNights(ctx) {
     if (!blocked && !TU.hit) { TU.hit = true; tutor('<b>풍향탑이 공격받고 있어요!</b>붉은 등불을 막으세요', 4); } };
 
   function update(dt) {
+    dispatchScene.update(dt);
     if (!dawn.hidden && (dawnTime -= dt) <= 0) dawn.hidden = true;
     signal.hidden = S.phase !== 'night' || S.over || S.rallyUsed || !army.soldiers.length || (!hasBreach() && !army.soldiers.some(s => s.state === 'down'));
-    if (S.over) { marks.hidden = true; strikeButton.hidden = true; tutorOff(); return; }
+    if (S.over) { marks.hidden = true; strikeButton.hidden = true; fieldReport.hidden = true; tutorOff(); return; }
     const battle = S.phase === 'night' || S.phase === 'boss';
+    reportArmy(battle);
     const raiders = battle ? ctx.raiders() : [];
     wind.update(S.phase === 'night' && gnd.mode === 'air', raiders);
     strikeButton.hidden = S.phase !== 'night';
@@ -635,7 +761,10 @@ export function createNights(ctx) {
     if (strikeButton.dataset.charged !== charge) strikeButton.dataset.charged = charge;
     if (strikeButton.textContent !== command) strikeButton.textContent = command;
     tutorUpdate(dt);
-    if (S.dayCue && S.phase === 'day') { S.dayCue = false; ctx.sfx?.('day_start'); }
+    if (S.dayCue && S.phase === 'day') {
+      S.dayCue = false; ctx.sfx?.('day_start');
+      if (S.night === 1 && !ctx.checkpoint) saveDawn();
+    }
     updateMarks();
     fort.update(dt);
     army.update(dt, {ground: raiders.filter(e => e.userData.raid?.ground), night: battle, gates: S.gates}); army.updateFolk(dt, S.phase === 'day');
@@ -653,11 +782,11 @@ export function createNights(ctx) {
       if (S.t <= 0 && gnd.mode === 'air') beginWaves();
     }
     else if (S.phase === 'night') {
-      const plan = NIGHT_PLAN(S.night);
+      const plan = NIGHT_PLAN(rank());
       if (S.waveI < S.plan.waves.length) { S.waveT -= dt; if (S.waveT <= 0) { spawnWave(); S.waveT = plan.interval; } }
       else if (ctx.nightEnemies() === 0) { // 밤 끝 → 아침
         base.clearShots(); setBar();
-        if (S.night >= NIGHTS_TOTAL) { startFinale(); return; }
+        if (S.night >= S.totalNights) { startFinale(); return; }
         S.phase = 'morning'; S.t = 3; tod.setHour(6.5); ctx.morning(S.night); S.night++;
       }
     } else if (S.phase === 'morning') { S.t -= dt; if (S.t <= 0) { S.phase = 'await'; ctx.banner('아침', '공터에 착륙해 인간형으로 낮 준비를 하세요 (금빛 기둥)', 3); } }
@@ -678,7 +807,11 @@ export function createNights(ctx) {
   }
   function objective() {
     const ds = S.dirs.map(d => d.name).join('·');
-    if (S.phase === 'day') return `${S.night}번째 낮 · 오늘 밤 ${ds} — 금빛 원에서 짓고, 준비되면 풍향탑에서 E`;
+    if (S.phase === 'day') {
+      const d = S.dispatch;
+      if (d?.order && !d.destination) return `${d.order === 'convoy' ? '수레 출발 신호' : '발목줄 설치'} · ${ds} 성문 중 한 곳에서 E`;
+      return `${S.night}번째 낮 · ${d?.destination ? '준비되면 풍향탑에서 밤 시작' : '세라에게 현장 일감을 받거나, 풍향탑에서 밤 시작'}`;
+    }
     if (S.phase === 'dusk') return '해질녘 · 용으로 이륙';
     if (S.phase === 'night') {
       const n = S.plan.waves.length, living = ctx.raiders();
@@ -699,8 +832,22 @@ export function createNights(ctx) {
     }
     return '';
   }
-  setBar(); startDay();
+  const dawnSave = ctx.checkpoint;
+  if (dawnSave && S.campaign === 'long' && dawnSave.seed === runSeed) {
+    Object.assign(S, {night:dawnSave.night, coins:dawnSave.coins, towerHp:dawnSave.towerHp,
+      upgrades:{...dawnSave.upgrades}, stats:{...S.stats,...dawnSave.stats}});
+    Object.assign(gnd.world.bag,dawnSave.bag);
+    gnd.world.collected = [...dawnSave.collected];
+    for (const p of base.pads) {
+      const level = Math.min(dawnSave.pads[p.id] || 0, BUILD[p.type].levels.length);
+      while (p.level < level) base.build(p.id,true);
+    }
+    const recruits = Math.min(base.residents(),base.barracks()?.cap || 0);
+    archerTrained = Math.min(dawnSave.archerTrained,Math.floor(recruits / 2));
+    archerCount = Math.min(dawnSave.archerCount,archerTrained);
+  }
+  startDay(!!dawnSave);
   const canLand = () => !(S.phase === 'night' || S.phase === 'dusk' || S.phase === 'crown' || S.phase === 'boss');
   const bossQuiet = () => S.phase === 'boss' && !!S.assault && S.assault.state === 'telegraph'; // 예고 중엔 새 탄막·소환 금지
-  return {update, raidStep, canLand, bossQuiet, fort, base, army, rally, windStrike, onKill, onInteract, promptFor, objective, get state() { return S; }, towerPos, debug: {startNight, win, lose, startFinale, get tutorial() { return {step: TU.step, shown: !tutorEl.hidden, text: tutorEl.textContent}; }}};
+  return {update, raidStep, canLand, bossQuiet, fort, base, army, rally, windStrike, selectCampaign, onKill, onInteract, promptFor, objective, get state() { return S; }, towerPos, debug: {startNight, win, lose, startFinale, get tutorial() { return {step: TU.step, shown: !tutorEl.hidden, text: tutorEl.textContent}; }}};
 }

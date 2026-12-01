@@ -3,7 +3,7 @@ import * as T from './vendor/three.module.js';
 export const WIND_STRIKE = {radius:32, altitude:75, damage:65, stagger:1.8};
 const RING_SIZE = 13;
 
-export function createWindDefense({scene, camera, towerPos, groundAt, playerPosition, targets, damage, banner, sfx, burst, pulse, shake}) {
+export function createWindDefense({scene, camera, towerPos, groundAt, playerPosition, targets, upgrades = () => ({}), damage, banner, sfx, burst, pulse, shake}) {
   const ringGeo = new T.TorusGeometry(RING_SIZE, .37, 8, 42);
   const ringMat = new T.MeshBasicMaterial({color:0x7de8eb, transparent:true, opacity:.82});
   const label = document.createElement('div');
@@ -34,7 +34,8 @@ export function createWindDefense({scene, camera, towerPos, groundAt, playerPosi
       group.add(ring); rings.push({dir, ring});
     });
   }
-  const inRange = (enemy, pos) => enemy.userData.raid?.ground && Math.hypot(enemy.position.x-pos.x, enemy.position.z-pos.z) <= WIND_STRIKE.radius;
+  const radius = () => upgrades().downburst ? 44 : WIND_STRIKE.radius;
+  const inRange = (enemy, pos) => enemy.userData.raid?.ground && Math.hypot(enemy.position.x-pos.x, enemy.position.z-pos.z) <= radius();
 
   function preview(pos, raiders) {
     const height = pos.y - groundAt(pos.x, pos.z);
@@ -45,7 +46,7 @@ export function createWindDefense({scene, camera, towerPos, groundAt, playerPosi
       const points = outlineGeometry.attributes.position;
       for (let i = 0; i < points.count; i++) {
         const angle = i * Math.PI * 2 / points.count;
-        const x = pos.x + Math.cos(angle) * WIND_STRIKE.radius, z = pos.z + Math.sin(angle) * WIND_STRIKE.radius;
+        const x = pos.x + Math.cos(angle) * radius(), z = pos.z + Math.sin(angle) * radius();
         points.setXYZ(i, x, groundAt(x,z) + .7, z);
       }
       points.needsUpdate = true;
@@ -92,10 +93,10 @@ export function createWindDefense({scene, camera, towerPos, groundAt, playerPosi
     charged = false; outline.visible = false;
     const impact = new T.Vector3(pos.x, ground + .7, pos.z);
     for (const enemy of hit) {
-      enemy.userData.raid.stagger = WIND_STRIKE.stagger;
+      enemy.userData.raid.stagger = Math.max(enemy.userData.raid.stagger || 0, upgrades().crosswind ? 4 : WIND_STRIKE.stagger);
       damage(enemy, WIND_STRIKE.damage);
     }
-    pulse?.(impact, WIND_STRIKE.radius, 0x8debec, .6); burst?.(impact, 0x8debec, 45, 24, 1.3);
+    pulse?.(impact, radius(), 0x8debec, .6); burst?.(impact, 0x8debec, 45, 24, 1.3);
     shake?.(.55); sfx?.('dive_shockwave'); banner('바람 강타', `지상 적 ${hit.length}마리 타격`, 1.2);
     return true;
   }

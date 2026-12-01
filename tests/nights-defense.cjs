@@ -65,6 +65,18 @@ window.defenseFixture = {
     await hire.click();
     assert.deepEqual(await composition(),[1,0]);
     await page.locator('#craftmenu [data-x]').click();
+    await page.evaluate(() => {
+      const {nights,ground} = window.__game;
+      nights.state.coins = 4;
+      ground.human.pos.copy(ground.positions.bench);
+    });
+    await page.keyboard.press('e');
+    await page.locator('[data-book=tactics]').click();
+    assert.equal(await page.locator('.dragon-tree [data-upgrade]').count(),6);
+    assert.ok(await page.locator('[data-upgrade=pursuit]').isDisabled());
+    await page.locator('[data-upgrade=beacon]').click();
+    assert.deepEqual(await page.evaluate(() => [window.__game.nights.state.coins,window.__game.nights.state.upgrades.beacon]),[0,true]);
+    await page.locator('#craftmenu [data-x]').click();
     await page.evaluate(() => window.defenseFixture.tower());
     await page.keyboard.press('e');
     await page.locator('[data-night]').click();
@@ -72,6 +84,7 @@ window.defenseFixture = {
     await charge(false);
     await page.evaluate(() => window.defenseFixture.airTarget());
     await page.waitForFunction(() => window.defenseFixture.sample().air < 100);
+    await page.waitForFunction(() => window.__game.nights.army.tally.arrows > 0 && document.querySelector('#raidmarks .lit-target'));
     assert.equal(await page.evaluate(() => window.defenseFixture.sample().air),87);
     await page.evaluate(() => window.defenseFixture.approach());
     await page.keyboard.down('w');

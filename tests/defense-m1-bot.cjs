@@ -23,7 +23,7 @@ if (!/^\d{1,10}$/.test(seed) || Number(seed) > 0xffffffff || !['shield', 'repair
       const replace=(a,b)=>{if(!src.includes(a))throw Error('telemetry anchor missing: '+a);src=src.replace(a,b)};
       replace('bolts.push({o: b, prev:', 'window.__shots.fired++; bolts.push({o: b, prev:');
       replace('{ damageBoss(b.dmg, b.o.position); skills.onBoltHit', '{ window.__shots.hit(b); damageBoss(b.dmg, b.o.position); skills.onBoltHit');
-      replace('const at = b.o.position.clone(); damageEnemy(hit, b.dmg,', 'window.__shots.hit(b); const at = b.o.position.clone(); damageEnemy(hit, b.dmg,');
+      replace('const at = b.o.position.clone();', 'window.__shots.hit(b); const at = b.o.position.clone();');
       replace('function killEnemy(e) {', "function killEnemy(e) { if (e.userData.defenseSource === 'soldier') window.__soldierKills++;");
       src='window.__soldierKills=0; window.__shots={fired:0,hits:0,seen:new WeakSet(),hit(b){if(!this.seen.has(b)){this.seen.add(b);this.hits++}}};\n'+src;
       await route.fulfill({status:200,contentType:'text/javascript; charset=utf-8',body:src});

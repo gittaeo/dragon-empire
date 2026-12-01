@@ -13,9 +13,10 @@ test('각 고리는 밤마다 한 번 충전되고 사정권 안의 지상 적�
   const player = new T.Vector3();
   const raiders = [];
   const hit = [];
+  const upgrades = {};
   const wind = createWindDefense({
     scene:new T.Scene(), camera:new T.PerspectiveCamera(), towerPos:new T.Vector3(),
-    groundAt:() => 0, playerPosition:() => player, targets:() => raiders,
+    groundAt:() => 0, playerPosition:() => player, targets:() => raiders, upgrades:()=>upgrades,
     damage:(enemy, damage) => hit.push([enemy,damage]), banner(){}
   });
   const dirs = [{name:'북',a:0},{name:'동',a:Math.PI/2}];
@@ -44,4 +45,10 @@ test('각 고리는 밤마다 한 번 충전되고 사정권 안의 지상 적�
   wind.deploy(dirs);
   assert.equal(wind.remaining,2);
   assert.equal(wind.charged,false);
+  Object.assign(upgrades,{downburst:true,crosswind:true});
+  north(); wind.update(true,raiders);
+  hit.length = 0;
+  assert.equal(wind.strike(),true);
+  assert.equal(hit.length,3,'44m 훈련으로 기존 범위 밖 기사도 피격');
+  assert.equal(raiders[2].userData.raid.stagger,4);
 });

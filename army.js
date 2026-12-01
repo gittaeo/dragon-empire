@@ -2,13 +2,14 @@
 // 집 → 주민, 막사 → 주민을 창병으로. 병사 = min(주민, 막사 정원). 남는 주민 = 일꾼(아침 수입, M2 연출).
 // 병사 AI 4상태: idle(슬롯 대기) → engage(슬롯 8m 안 지상 적 추격·공격) → return → down(쓰러짐, 아침 복귀). 경로 탐색 없음.
 import * as T from './vendor/three.module.js';
+import {commandsReach} from './defense-tactics.js';
 
 export const SOLDIER = {hp: 80, hpLv2: 110, dmg: 8, rate: .8, reach: 2.5, leash: 8, speed: 5.5, slotR: 38, spacing: 2.5};
 const GATE_POST_RADIUS = 33;
 const GATE_REACH = 7;
 export const primaryGuardCount = (count, secondary) => secondary ? Math.ceil(count / 2) : count;
 
-export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, burst, sfx}) {
+export function createArmy({scene, camera, groundAt, towerPos, hitEnemy, launchArrow, upgrades = () => ({}), dragon = () => null, burst, sfx}) {
   const skin = new T.MeshStandardMaterial({color: 0xe6bf9a, roughness: .8});
   const tunic = new T.MeshStandardMaterial({color: 0x2f5a8a, roughness: .8}), steel = new T.MeshStandardMaterial({color: 0xb8bcc4, metalness: .6, roughness: .35});
   const wood = new T.MeshStandardMaterial({color: 0x6a4424, roughness: .9}), helm = new T.MeshStandardMaterial({color: 0x8a8f98, metalness: .5, roughness: .4});
@@ -16,6 +17,34 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
   const bodyGeo = new T.CapsuleGeometry(.26, .7, 4, 8), headGeo = new T.SphereGeometry(.2, 10, 8), legGeo = new T.CapsuleGeometry(.09, .5, 3, 6);
   const spearGeo = new T.CylinderGeometry(.03, .03, 2.4, 5), tipGeo = new T.ConeGeometry(.07, .3, 6), helmGeo = new T.SphereGeometry(.22, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
   const ringGeo = new T.RingGeometry(.35, .45, 16), hpMat = new T.MeshBasicMaterial({color: 0x7fe07f, side: T.DoubleSide});
+  const shieldShape = new T.Shape();
+  shieldShape.moveTo(-.32,.43); shieldShape.lineTo(.32,.43); shieldShape.lineTo(.28,-.13);
+  shieldShape.lineTo(0,-.42); shieldShape.lineTo(-.28,-.13); shieldShape.closePath();
+  const shieldGeo = new T.ShapeGeometry(shieldShape);
+  const shieldMat = new T.MeshStandardMaterial({color:0x2b9493, side:T.DoubleSide, metalness:.4, roughness:.5});
+  function badgeMaterial(rows, rgb) {
+    const size = rows.length, pixels = new Uint8Array(size * size * 4);
+    rows.forEach((row, y) => [...row].forEach((symbol, x) => {
+      if (symbol !== '.') pixels.set(symbol === '#' ? [...rgb,255] : [22,31,38,245], ((size-1-y)*size+x)*4);
+    }));
+    const texture = new T.DataTexture(pixels,size,size);
+    texture.colorSpace = T.SRGBColorSpace; texture.needsUpdate = true;
+    return new T.SpriteMaterial({map:texture, transparent:true, depthWrite:false, toneMapped:false});
+  }
+  const spearBadge = badgeMaterial(['........','.------.','.######.','.##--##.','.##--##.','..####..','...##...','........'], [112,239,221]);
+  const bowBadge = badgeMaterial(['...##...','..####..','.######.','...##...','...##...','..-##-..','.##..##.','........'], [255,206,99]);
+  function uniform(group, material) {
+    group.scale.setScalar(1.3);
+    const marker = new T.Sprite(material);
+    marker.position.y = 2.75; group.add(marker); group.userData.marker = marker;
+  }
+  function sizeBadge(group) {
+    if (!camera) return;
+    const size = T.MathUtils.clamp(group.position.distanceTo(camera.position) * .024, 1.25, 8);
+    group.userData.marker.scale.setScalar(size);
+    group.userData.marker.position.y = 2.1 + size * .55;
+  }
+  const tally = {braces:0, arrows:0};
 
   function personMesh(soldier, color) {
     const g = new T.Group();
@@ -23,6 +52,8 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
     const head = new T.Mesh(headGeo, skin); head.position.y = 1.62; g.add(head);
     const legs = [-1, 1].map(s => { const l = new T.Mesh(legGeo, wood); l.position.set(s * .12, .36, 0); g.add(l); return l; });
     if (soldier) {
+      const shield = new T.Mesh(shieldGeo,shieldMat); shield.position.set(-.33,1.08,.23); g.add(shield);
+      uniform(g,spearBadge);
       const h = new T.Mesh(helmGeo, helm); h.position.y = 1.66; g.add(h);
       const sp = new T.Group(); const shaft = new T.Mesh(spearGeo, wood); sp.add(shaft); const tip = new T.Mesh(tipGeo, steel); tip.position.y = 1.35; sp.add(tip);
       sp.position.set(.34, 1.1, -.1); sp.rotation.x = -.25; g.add(sp); g.userData.spear = sp;
@@ -63,6 +94,7 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
     while (archers.length > count) scene.remove(archers.pop().mesh);
     for (let i = archers.length; i < count; i++) {
       const mesh = personMesh(false, 0xa46b31);
+      uniform(mesh,bowBadge);
       const bow = new T.Mesh(bowGeometry, bowMaterial);
       bow.position.set(.34, 1.24, .27); bow.rotation.z = -Math.PI / 2;
       mesh.add(bow);
@@ -72,11 +104,13 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
       archers.push({mesh, rest:position, post:position, cd:0});
     }
   }
-  function deployArchers(directions) {
+  function deployArchers(directions, focus) {
+    const front = directions.find(d => d.id === focus);
     archers.forEach((archer, i) => {
-      const direction = directions[i % directions.length];
-      const offset = i >= directions.length ? 2.4 : 0;
-      const post = dirPos(direction.a, 24);
+      const direction = front || directions[i % directions.length];
+      const rank = front ? i : Math.floor(i / directions.length);
+      const offset = rank % 2 ? 2.4 * Math.ceil(rank / 2) : -2.4 * Math.ceil(rank / 2);
+      const post = dirPos(direction.a, front ? 52 : 24);
       post.x += Math.cos(direction.a) * offset;
       post.z += Math.sin(direction.a) * offset;
       post.y = groundAt(post.x, post.z);
@@ -86,6 +120,7 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
   }
   function updateArchers(dt, air, active) {
     for (const archer of archers) {
+      sizeBadge(archer.mesh);
       moveTo(archer, archer.post, dt, 5.5);
       if (!active || (archer.cd -= dt) > 0) continue;
       const {mesh} = archer;
@@ -99,7 +134,7 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
       }
       if (!target) continue;
       mesh.rotation.y = Math.atan2(target.position.x - mesh.position.x, target.position.z - mesh.position.z);
-      archer.cd = 1.6;
+      archer.cd = upgrades().volley && commandsReach(upgrades(),dragon(),mesh.position) ? 1 : 1.6;
       launchArrow?.(mesh.position.clone().add(new T.Vector3(0, 1.4, 0)), target, target.userData.assault ? 36 : 13);
     }
   }
@@ -132,7 +167,9 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
       const p = (rally || towerPos).clone().add(new T.Vector3((i % 3 - 1) * 1.3, 0, 2 + Math.floor(i / 3) * 1.3)); s.slot = p; s.mesh.position.set(p.x, groundAt(p.x, p.z), p.z); s.mesh.traverse(o => { if (o.material?.transparent) o.material.opacity = 1; }); });
   }
   function hurt(s, n) {
-    if (s.state === 'down') return; s.hp -= n; burst?.(s.mesh.position.clone().add(new T.Vector3(0, 1.2, 0)), 0xff6a4a, 8, 4, .3);
+    if (s.state === 'down') return;
+    s.hp -= commandsReach(upgrades(),dragon(),s.mesh.position) ? n * .6 : n;
+    burst?.(s.mesh.position.clone().add(new T.Vector3(0, 1.2, 0)), 0xff6a4a, 8, 4, .3);
     if (s.hp <= 0) { s.hp = 0; s.state = 'down'; s.downT = 0; sfx?.('player_hurt', s.mesh.position); }
   }
   function regroup() {
@@ -180,6 +217,7 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
     }
     for (const s of soldiers) {
       const m = s.mesh; m.userData.bar.visible = night && s.state !== 'down'; m.userData.bar.scale.x = Math.max(.01, s.hp / s.max);
+      sizeBadge(m);
       if (s.state === 'down') { s.downT += dt; m.rotation.z = Math.min(1.4, s.downT * 3); if (s.downT > 1.2) m.visible = false; continue; }
       s.cd -= dt;
       m.userData.spear.position.z = s.cd > SOLDIER.rate - .12 ? -.5 : -.1;
@@ -205,11 +243,16 @@ export function createArmy({scene, groundAt, towerPos, hitEnemy, launchArrow, bu
         const distance = Math.hypot(s.target.position.x - m.position.x, s.target.position.z - m.position.z);
         if (distance < range + (s.target.userData.radius || 1.2) && s.cd <= 0) {
           s.cd = SOLDIER.rate;
-          const damage = SOLDIER.dmg * (s.target.userData.raid?.siege ? 1.5 : 1);
+          const raid = s.target.userData.raid;
+          const damage = SOLDIER.dmg * (raid?.siege ? 1.5 : 1) * (upgrades().crosswind && raid?.stagger > 0 ? 1.5 : 1);
+          if (raid && !(raid.braceCd > 0) && !(raid.stagger >= .45)) {
+            raid.braceCd = 3; raid.stagger = .45; tally.braces++;
+            burst?.(s.target.position, 0x71d9cf, 8, 4, .55);
+          }
           hitEnemy?.(s.target, damage, 'soldier');
         }
       } else { s.state = moveTo(s, s.slot, dt, SOLDIER.speed) > .3 ? 'return' : 'idle'; }
     }
   }
-  return {setResidents, updateFolk, setSoldiers, setArchers, deployArchers, updateArchers, deploy, isCovered, morning, regroup, fallBack, hurt, update, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
+  return {setResidents, updateFolk, setSoldiers, setArchers, deployArchers, updateArchers, deploy, isCovered, morning, regroup, fallBack, hurt, update, tally, get archers() {return archers;}, get soldiers() { return soldiers; }, get alive() { return soldiers.filter(s => s.state !== 'down').length; }};
 }

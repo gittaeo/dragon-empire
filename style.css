@@ -340,6 +340,11 @@ body.nights #start .lead { max-width: 34ch; color: #e5dcca; }
 body.nights #start .eyebrow { color: #dfc393; letter-spacing: .18em; text-shadow: none; }
 body.nights #start #begin { box-shadow: none; background: #e8c185; border-color: #e8c185; }
 body.nights #start #begin:focus-visible, #dawn-report button:focus-visible { outline: 2px solid #fff4da; outline-offset: 4px; }
+#campaign-picker {display:flex; flex-wrap:wrap; gap:8px 16px; margin:12px 0; padding:8px 0; border:0; color:#f0e8db; font:600 14px var(--body);}
+#campaign-picker[hidden], #campaign-continue[hidden] {display:none;}
+#campaign-picker legend {font-size:12px; color:#c5b69c;}
+#campaign-picker label {display:inline-flex; align-items:center; gap:5px; cursor:pointer;}
+#campaign-picker input {accent-color:#e8c185;}
 
 #dawn-report {
   position: fixed;
@@ -388,6 +393,16 @@ body.nights #start #begin:focus-visible, #dawn-report button:focus-visible { out
 .tree-title { position: sticky; top: -16px; z-index: 1; display: flex; align-items: center; gap: 12px; color: var(--gold-hi); background: #18191e; padding: 7px 0; }
 .tree-title span { margin-left: auto; }
 #craftmenu .tree-title button { width: auto; padding: 6px 9px; }
+.tree-tabs {display:flex; gap:5px}
+.archer-orders {display:flex; gap:4px; padding:6px; border:1px solid #66583c; margin:0}
+.archer-orders legend {font-size:11px; color:#e6c688}
+#craftmenu .archer-orders button {font:600 11px var(--body); padding:6px; flex:1}
+#craftmenu .archer-orders [aria-pressed=true] {background:#5a4727; border-color:#d9b878}
+#craftmenu .tree-tabs button {padding:6px 12px; background:#1c242b; color:#cbd4d4}
+#craftmenu .tree-tabs [aria-pressed=true] {border-color:#c9b177; color:#ffe1a9}
+#field-report {margin-top:2px; color:#cae5dc; text-shadow:0 1px 3px #000; font:600 11px var(--body)}
+#raidmarks i.on.lit-target {border-color:#ffe299; box-shadow:0 0 12px #fbbc4f}
+#raidmarks i.edge.lit-target {border-left-color:#ffe299; filter:drop-shadow(0 0 6px #fbbc4f)}
 body.nights:has(#craftmenu:not([hidden])) :is(#tutor, #forecast, #banner, #ground-hud .g-prompt, #ground-hud .g-actions) { visibility: hidden; }
 .dragon-tree { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .tree-branch { display: flex; flex-direction: column; align-items: stretch; min-width: 0; padding: 8px; border: 1px solid #46515a; background: #131b22; }

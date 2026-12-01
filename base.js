@@ -106,7 +106,7 @@ export function createBase({scene, groundAt, towerPos, DIRS, burst, sfx, hitEnem
 
   // ── 망루 사격: 공중 우선, 조준 고도 지면+45m 이하, 지상 ×0.5 ──
   const shots = [], shotGeo = new T.SphereGeometry(.35, 8, 6), shotMat = new T.MeshBasicMaterial({color: 0x9fe8ff});
-  const arrowGeo = new T.BoxGeometry(.12, .12, 2), arrowMat = new T.MeshBasicMaterial({color: 0xf7d18a});
+  const arrowGeo = new T.BoxGeometry(.23, .23, 4.5), arrowMat = new T.MeshBasicMaterial({color: 0xffd779, toneMapped:false});
   function launchArrow(from, target, dmg) {
     const o = new T.Mesh(arrowGeo, arrowMat);
     o.position.copy(from); o.lookAt(target.position); scene.add(o);
